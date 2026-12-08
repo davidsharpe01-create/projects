@@ -347,7 +347,7 @@ body:has(.sites-overview) { background: #f6f5f1; }
 .app .model-layout, .app .workspace { position: absolute; inset: 0; display: block; overflow: hidden; }
 .workspace-panels {
   position: absolute; z-index: 8; left: var(--panel-inset); top: var(--panel-inset);
-  display: grid; gap: 8px; justify-items: start; pointer-events: none;
+  display: flex; gap: 8px; align-items: flex-start; pointer-events: none;
   width: min(var(--panel-width),calc(100% - 2 * var(--panel-inset)));
 }
 .workspace-panel, .app .sidebar {
@@ -355,9 +355,9 @@ body:has(.sites-overview) { background: #f6f5f1; }
   min-width: 0;
 }
 .workspace-panel { pointer-events: auto; max-width: 100%; }
-.workspace-panel[open] { width: 100%; }
+
 .workspace-panel summary {
-  min-height: 40px; display: flex; align-items: center; gap: 8px; list-style: none; cursor: pointer;
+  min-height: 40px; display: flex; align-items: center; gap: 7px; list-style: none; cursor: pointer;
   padding: 8px 12px; border-radius: inherit; font-size: 13px; font-weight: 600;
 }
 .workspace-panel summary::-webkit-details-marker { display: none; }
@@ -367,7 +367,8 @@ body:has(.sites-overview) { background: #f6f5f1; }
 .workspace-panel[open] summary svg:last-child { transform: rotate(180deg); }
 .workspace-panel .topbar, .workspace-panel .toolbar {
   display: grid; justify-content: stretch; gap: 8px; padding: 10px;
-  background: transparent; border: 0; border-top: 1px solid var(--line);
+  position: absolute; inset: calc(100% + 7px) 0 auto;
+  border: 1px solid #ebe8e1; border-radius: 18px; background: white; box-shadow: var(--floating-shadow);
 }
 .workspace-panel .top-actions, .workspace-panel .editor-site { flex-wrap: wrap; gap: 7px; }
 .workspace-panel .top-actions .save { display: inline-flex; flex-basis: 100%; margin: 0; }
@@ -411,7 +412,7 @@ body:has(.sites-overview) { background: #f6f5f1; }
 
 @media screen and (max-width: 700px) {
   .app { --panel-inset: 9px; --sheet-clearance: calc(120px + env(safe-area-inset-bottom)); }
-  .workspace-panels { width: min(280px,calc(100% - 2 * var(--panel-inset))); }
+  .workspace-panels { gap: 6px; }
   .app .sidebar {
     inset: auto var(--panel-inset) calc(var(--panel-inset) + env(safe-area-inset-bottom));
     width: auto; max-height: min(66dvh, calc(100% - 106px)); border-radius: 20px;
@@ -441,8 +442,8 @@ body:has(.sites-overview) { background: #f6f5f1; }
 .inspector-details .panel-toggle[aria-expanded="true"] { border-radius: 14px 14px 0 0; }
 .inspector-details .panel-toggle[aria-expanded="true"]:hover { background: #faf9f6; }
 
-.workspace-panels .project-panel { max-width: calc(100% - 92px); }
-.workspace-layers { position: absolute; top: 0; right: 0; pointer-events: auto; z-index: 10; }
+.workspace-layers { pointer-events: auto; z-index: 10; }
+.project-panel-name { overflow-wrap: anywhere; font-size: 14px; }
 .workspace-layers .layer-button {
   width: auto; height: 42px; padding: 0 12px; border: 1px solid #ebe8e1; border-radius: 18px;
   background: white; box-shadow: var(--floating-shadow); font-size: 13px; font-weight: 600;

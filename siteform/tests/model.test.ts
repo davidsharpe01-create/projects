@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { adjustSetback, editGroundFrontage, endInset, floorOutline, resizeStoreys, area, blockStats, csv, depthFor, development, footprints, footprintSatisfies, height, levels, meetsDwellingCeiling, length, newBlock, validPolygon } from '../src/model.ts'
+import { adjustSetback, editGroundFrontage, endInset, floorOutline, resizeStoreys, resizeSetbackTerrace, area, blockStats, csv, depthFor, development, footprints, footprintSatisfies, height, levels, meetsDwellingCeiling, length, newBlock, validPolygon } from '../src/model.ts'
 import { legacySample as sample, blankProject, restoreProject } from '../src/project.ts'
 import { geographicPoint, mapFrame } from '../src/geography.ts'
 import { apartmentLayout, defaultApartmentOptions } from '../src/apartment.ts'
@@ -265,4 +265,18 @@ test('NIA and efficiency use the same measured floor areas',()=>{
   near(development(mixed).nia!,upperNia)
   near(development(mixed).efficiency!,100*upperNia/upperGia)
   assert.match(csv(mixed),/"NIA \(m²\)".*"Efficiency \(L1\+\) \(%\)"/)
+})
+
+test('terrace height moves one setback without collapsing the tier above it',()=>{
+  const block={...newBlock(sample,'office',[[0,0],[54,0]]),floors:7,
+    setbacks:[[0,0],[0,0],[4,2],[4,2],[4,2],[8,2],[8,4]] as [number,number][]}
+  const raised=resizeSetbackTerrace(block,1,0,10)
+  assert.deepEqual(raised.setbacks,[[0,0],[0,0],[0,2],[0,2],[4,2],[8,2],[8,4]])
+  assert.ok(footprintSatisfies(raised,sample.targets))
+  const lowered=resizeSetbackTerrace(block,1,0,-1)
+  assert.deepEqual(lowered.setbacks,[[0,0],[4,0],[4,2],[4,2],[4,2],[8,2],[8,4]])
+  assert.ok(footprintSatisfies(lowered,sample.targets))
+  const merged=resizeSetbackTerrace(block,5,1,1)
+  assert.deepEqual(endInset(merged,6),[8,2])
+  assert.equal(merged.floors,block.floors)
 })

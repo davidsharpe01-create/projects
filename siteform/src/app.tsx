@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Icon } from './icons'
-import { blockTypes, blockStoreys, adjustSetback, editGroundFrontage, endDirection, endInset, levels, resizeStoreys, length, footprintSatisfies, footprints, frontage, floors, height, blockStats, development, newBlock, validPolygon, csv, houseFrontage, houseStoreys, defaultHouseHeights, minimumDwellingStoreyHeight, type HouseStoreys, type Block, type BlockType, type Point, type Project } from './model'
-import { draw, fitCamera, home, initialLayers, projection, type Camera } from './scene'
+import { blockTypes, blockStoreys, adjustSetback, editGroundFrontage, endDirection, endInset, levels, resizeStoreys, resizeSetbackTerrace, length, footprintSatisfies, footprints, frontage, floors, height, blockStats, development, newBlock, validPolygon, csv, houseFrontage, houseStoreys, defaultHouseHeights, minimumDwellingStoreyHeight, type HouseStoreys, type Block, type BlockType, type Point, type Project } from './model'
+import { draw, fitCamera, home, initialLayers, projection, type Camera, type TerraceHandle } from './scene'
 import {snapAlong,snapAngle,snapEdges,snapPoint,type SnapGuide} from './snap'
 import {loadAerial,mapboxToken,type AerialTile} from './aerial'
 import {loadContext,emptyContext,type ContextData} from './context'
@@ -26,7 +26,7 @@ const tools:{id:Tool;icon:string;name:string}[]=[
 ]
 const format=(n:number,places=0)=>n.toLocaleString('en-GB',{maximumFractionDigits:places,minimumFractionDigits:places})
 const pointDiff=(p:Point,q:Point):Point=>[p[0]-q[0],p[1]-q[1]]
-type Drag={screen:Point;point:Point;camera:Camera;project:Project;id:string|null;action:'orbit'|'pan'|'move'|'rotate'|'vertices'|'height'|'setback'|'draw';vertex:number;changed:boolean;last:Point;navigation:boolean;floor:number}
+type Drag={screen:Point;point:Point;camera:Camera;project:Project;id:string|null;action:'orbit'|'pan'|'move'|'rotate'|'vertices'|'height'|'setback'|'draw';vertex:number;changed:boolean;last:Point;navigation:boolean;floor:number;terrace?:TerraceHandle}
 
 function NumberField({label,value,update,min,max,step=1,unit='m'}:{label:string;value:number;update:(n:number)=>void|boolean;min:number;max?:number;step?:number;unit?:string}){
   const [draft,change]=useState(String(value))
@@ -126,11 +126,11 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const setbackEdges=useMemo(()=>selectedFloor?snapEdges(project,selectedFloor):[],[project,selectedFloor])
   const [size,setSize]=useState(0)
   const canvas=useRef<HTMLCanvasElement>(null)
-  const scene=useRef<ReturnType<typeof draw>>({legend:[],pick:()=>null,pickContext:()=>undefined,pickGhost:()=>undefined,handles:[],setbackHandles:[],pickFloor:()=>0,heightAt:()=>false})
+  const scene=useRef<ReturnType<typeof draw>>({legend:[],pick:()=>null,pickContext:()=>undefined,pickGhost:()=>undefined,handles:[],setbackHandles:[],pickFloor:()=>0,heightAt:()=>false,terraceAt:()=>undefined})
   const drag=useRef<Drag|null>(null)
   const touches=useRef(new Map<number,Point>())
   const pinch=useRef<{camera:Camera;centre:Point;distance:number}|null>(null)
-  const [activeHandle,setActiveHandle]=useState<number|'height'|null>(null)
+  const [activeHandle,setActiveHandle]=useState<number|'height'|TerraceHandle|null>(null)
   const pickedHandle=useRef(false)
   const pendingGeometry=useRef<Project|null>(null)
   function updatePreview(next:Project|null){
@@ -362,6 +362,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
     const touch=e.pointerType==='touch'
     const background:Drag['action']=touch?(plan?'draw':'orbit'):navigationAction(e.buttons)
     let action:Drag['action']=touch?background:'draw',id=selection,vertex=-1
+    let terrace:TerraceHandle|undefined
     if(e.button!==0){action=navigationAction(e.buttons)}
     else if(tool==='ghost'||tool==='show')action=background
     else if((tool==='move'||tool==='rotate')&&(!touch||clicked)){id=clicked??selection;action=tool;if(clicked)setSelection(clicked)}
@@ -373,12 +374,13 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
         const next=length(screen,handle)
         if(next<distance){distance=next;vertex=i}
       })
-      action=vertex>=0?(setbackHandles.length?'setback':'vertices'):scene.current.heightAt(screen,touch)?'height':background
+      if(vertex<0)terrace=scene.current.terraceAt(screen)
+      action=vertex>=0?(setbackHandles.length?'setback':'vertices'):(terrace||scene.current.heightAt(screen,touch))?'height':background
       if(tool==='vertices')id=null
     }
     if(vertex>=0)setActiveHandle(vertex)
-    else if(action==='height')setActiveHandle('height')
-    drag.current={screen,point,camera,project,id,action,vertex,changed:false,last:screen,navigation:e.button!==0,floor:selectedFloor}
+    else if(action==='height')setActiveHandle(terrace??'height')
+    drag.current={screen,point,camera,project,id,action,vertex,changed:false,last:screen,navigation:e.button!==0,floor:selectedFloor,terrace}
     e.currentTarget.setPointerCapture(e.pointerId)
   }
   function move(e:PointerEvent<HTMLCanvasElement>){
@@ -412,7 +414,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
       return
     }
     if(d)d.last=screen
-    e.currentTarget.style.cursor=(d?d.action==='height':scene.current.heightAt(screen))?'ns-resize':''
+    e.currentTarget.style.cursor=(d?d.action==='height':(scene.current.terraceAt(screen)||scene.current.heightAt(screen)))?'ns-resize':''
     if(!d||length(screen,d.screen)<3&&!d.changed)return
     d.changed=true
     const offset=pointDiff(screen,d.screen)
@@ -421,6 +423,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
       updatePreview({...d.project,blocks:d.project.blocks.map(b=>{
         if(b.id!==d.id)return b
         const delta=Math.round(-offset[1]/(pixelsPerMetre*b.upper))
+        if(d.terrace)return resizeSetbackTerrace(b,d.terrace.level,d.terrace.end,delta)
         const floors=Math.min(blockStoreys.max,Math.max(blockStoreys.min,b.floors+delta))
         return resizeStoreys(b,floors)
       })})
@@ -519,7 +522,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
       move(e)
       pickedHandle.current=false
     }else if(!d.changed&&e.button===0&&(d.vertex>=0||
-      d.action==='height'&&scene.current.heightAt(d.screen,true))){
+      d.action==='height'&&(d.terrace||scene.current.heightAt(d.screen,true)))){
       pickedHandle.current=true
       return
     }
@@ -679,22 +682,10 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   return <>
   <div className={showSchedule?"app schedule-hidden-model":"app"} inert={showSchedule}>
     <div className="workspace-panels">
-        <div className="menu-anchor workspace-layers">
-          <Button icon="layers" title="Layers" kind="layer-button" active={menu==='layers'} onClick={()=>setOption('layers')}>Layers</Button>
-          {menu==='layers'&&<div className="popover layers-menu">
-            <strong>Display layers</strong>
-            {([['context','Existing buildings'],['aerial','Aerial imagery'],['streets','Street names'],['travel','Travel distances'],['floorplates','All floorplates'],['grid','10 m grid']] as const).filter(([id])=>id==='aerial'?!!(anchor&&mapboxToken):id!=='context'&&id!=='streets'||!!anchor).map(([id,label])=><label key={id}><input type="checkbox" checked={layers[id]} onChange={e=>{
-              if(id==='aerial'&&!e.target.checked)setImagery(undefined)
-              setLayers({...layers,[id]:e.target.checked})
-              if(id==='context'&&!e.target.checked&&(tool==='ghost'||tool==='show'))choose('select')
-            }}/>{label}</label>)}
-            {ghosted.size>0&&<button type="button" onClick={()=>setGhosted(new Set())}>Restore all existing buildings</button>}
-            <label className="range">Massing opacity<input aria-label="Massing opacity" type="range" min=".25" max="1" step=".05" value={opacity} onChange={e=>setOpacity(Number(e.target.value))}/></label>
-          </div>}
-        </div>
     <details className="workspace-panel project-panel" open={openPanel==='project'}>
-      <summary onClick={event=>{event.preventDefault();setMenu(null);setOpenPanel(open=>open==='project'?null:'project')}}><span>{site.name}</span><Icon name="chevron" size={16}/></summary>
+      <summary onClick={event=>{event.preventDefault();setMenu(null);setOpenPanel(open=>open==='project'?null:'project')}}><span>Project</span><Icon name="chevron" size={16}/></summary>
       <div className="topbar">
+        <strong className="project-panel-name">{site.name}</strong>
         <div className="editor-site">
         <Button icon="right" kind="back-to-sites" onClick={()=>{
           if(saved&&!saveError||saveError&&window.confirm('Return to Sites and leave unsaved changes behind?'))close()
@@ -744,11 +735,24 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
       </div>
       <div className="tool-preferences"><label className="snap"><input type="checkbox" checked={snap} onChange={e=>{setSnap(e.target.checked);setGuide(undefined)}}/>Snapping</label>
       <span className="foot-divider"/><div className="menu-anchor help"><Button icon="help" title="Workspace help" kind="square" onClick={()=>setOption('help')}/>
-        {menu==='help'&&<div className="popover help-menu"><strong>Workspace controls</strong><p>Left-drag away from editing handles in Select to pan. Right-drag or middle-drag to orbit in 3D. Hold left and middle together to pan. In Plan, navigation drags pan. Roll the mouse wheel to zoom around the cursor. On touch screens, drag one finger on the scene to orbit in 3D, or start on a handle to edit. Drag two fingers to pan and pinch to zoom. Snapping follows building faces and angles, with a 0.5 m grid elsewhere.</p><p>Selecting a building opens its ground-floor frontage. Click above ground to select the lowest setback, then click a specific floor to edit it. Blue shading starts at the active floor and extends upwards. Click or tap a handle to pick it up, then click or tap again to place it. You can also drag a handle directly. Click empty space to finish. Press Delete or Backspace to delete the selected block.</p><p>Use Boundary → Edit boundary to adjust the redline. Use the toolbar to undo or redo and the block properties to duplicate or delete.</p><a href="https://www.openstreetmap.org/#map=19/52.4749/-1.889077" target="_blank" rel="noreferrer">Open UK map reference ↗</a></div>}
+        {menu==='help'&&<div className="popover help-menu"><strong>Workspace controls</strong><p>Left-drag away from editing handles in Select to pan. Right-drag or middle-drag to orbit in 3D. Hold left and middle together to pan. In Plan, navigation drags pan. Roll the mouse wheel to zoom around the cursor. On touch screens, drag one finger on the scene to orbit in 3D, or start on a handle to edit. Drag two fingers to pan and pinch to zoom. Snapping follows building faces and angles, with a 0.5 m grid elsewhere.</p><p>Selecting a building opens its ground-floor frontage. Click above ground to select the lowest setback, then click a specific floor to edit it. Blue shading starts at the active floor and extends upwards. Drag a terrace height handle to raise or lower that setback. Click or tap a handle to pick it up, then click or tap again to place it. You can also drag a handle directly. Click empty space to finish. Press Delete or Backspace to delete the selected block.</p><p>Use Boundary → Edit boundary to adjust the redline. Use the toolbar to undo or redo and the block properties to duplicate or delete.</p><a href="https://www.openstreetmap.org/#map=19/52.4749/-1.889077" target="_blank" rel="noreferrer">Open UK map reference ↗</a></div>}
       </div>
       </div>
     </section>
     </details>
+        <div className="menu-anchor workspace-layers">
+          <Button icon="layers" title="Layers" kind="layer-button" active={menu==='layers'} onClick={()=>{setOpenPanel(null);setOption('layers')}}>Layers</Button>
+          {menu==='layers'&&<div className="popover layers-menu">
+            <strong>Display layers</strong>
+            {([['context','Existing buildings'],['aerial','Aerial imagery'],['streets','Street names'],['travel','Travel distances'],['floorplates','All floorplates'],['grid','10 m grid']] as const).filter(([id])=>id==='aerial'?!!(anchor&&mapboxToken):id!=='context'&&id!=='streets'||!!anchor).map(([id,label])=><label key={id}><input type="checkbox" checked={layers[id]} onChange={e=>{
+              if(id==='aerial'&&!e.target.checked)setImagery(undefined)
+              setLayers({...layers,[id]:e.target.checked})
+              if(id==='context'&&!e.target.checked&&(tool==='ghost'||tool==='show'))choose('select')
+            }}/>{label}</label>)}
+            {ghosted.size>0&&<button type="button" onClick={()=>setGhosted(new Set())}>Restore all existing buildings</button>}
+            <label className="range">Massing opacity<input aria-label="Massing opacity" type="range" min=".25" max="1" step=".05" value={opacity} onChange={e=>setOpacity(Number(e.target.value))}/></label>
+          </div>}
+        </div>
     </div>
     <main className="model-layout">
       <section className="workspace" aria-label="Site workspace">

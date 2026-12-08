@@ -183,6 +183,24 @@ export function resizeStoreys(block:Block,floors:number):Block {
   if(block.floors===floors)return block
   return block.setbacks ? {...block,floors,setbacks:block.setbacks.slice(0,floors)} : {...block,floors}
 }
+// Move the change in frontage insets vertically, keeping the other end independent.
+export function resizeSetbackTerrace(block:Block,level:number,end:0|1,delta:number):Block {
+  if(block.type==='house'||level<0||level>=block.floors-1||!delta)return block
+  const lower=endInset(block,level)[end],upper=endInset(block,level+1)[end]
+  if(upper<=lower)return block
+  let first=level,last=level+1
+  while(first>0&&endInset(block,first-1)[end]===lower)first--
+  while(last+1<block.floors&&endInset(block,last+1)[end]===upper)last++
+  const highest=last===block.floors-1?last:last-1
+  const next=Math.max(first,Math.min(highest,level+delta))
+  if(next===level)return block
+  const setbacks=levels(block).map((_,floor):Point=>{
+    const inset=[...endInset(block,floor)] as Point
+    if(floor>Math.min(level,next)&&floor<=Math.max(level,next))inset[end]=next>level?lower:upper
+    return inset
+  })
+  return {...block,setbacks}
+}
 export function adjustSetback(block:Block,targets:Project['targets'],floor:number,end:number,delta:number,step:number):Block {
   if(block.type==='house'||floor<=0||floor>=block.floors)return block
   const original=endInset(block,floor)[end]

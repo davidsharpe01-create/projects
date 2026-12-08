@@ -64,7 +64,8 @@ function exposedRoute(points:Point[],edges:SetbackEdge[]):Point[][] {
   })
 }
 
-type Scene = {activeHandle?:number|'height'|null; showFloorplates:boolean; camera:Camera;plan:boolean;floor:number;editFloor:number;project:Project;selected:string|null;draft:Point[];pointer:Point|null;guide?:SnapGuide; layers:Layers; opacity:number; editFrontage:boolean; drawBuilding:boolean; editBoundary:boolean; skipLayouts?:boolean; context:ContextData; aerial:AerialTile[]; ghosted:ReadonlySet<number>}
+export type TerraceHandle={level:number;end:0|1;inset:number}
+type Scene = {activeHandle?:number|'height'|TerraceHandle|null; showFloorplates:boolean; camera:Camera;plan:boolean;floor:number;editFloor:number;project:Project;selected:string|null;draft:Point[];pointer:Point|null;guide?:SnapGuide; layers:Layers; opacity:number; editFrontage:boolean; drawBuilding:boolean; editBoundary:boolean; skipLayouts?:boolean; context:ContextData; aerial:AerialTile[]; ghosted:ReadonlySet<number>}
 export function draw(canvas:HTMLCanvasElement,scene:Scene) {
   const ctx=canvas.getContext('2d')!
   const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio,2)
@@ -236,6 +237,7 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
   })
   const labels:{p:Point;name:string;selected:boolean}[]=[]
   let heightHandle:Point|undefined
+  const terraceHandles:{point:Point;depth:number;terrace:TerraceHandle}[]=[]
   project.blocks.forEach(b=>{
     if(plan && floor>=floors(b))return
     const polys=footprints(b,project.targets),z=plan?0:height(b,project.houseHeights)+b.level
@@ -318,6 +320,20 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
           }
         }
         heightHandle=xy(center,z)
+        const storeys=levels(b)
+        storeys.slice(0,-1).forEach((top,level)=>{
+          const plate=floorOutline(b,polys[0],level)
+          const lower=endInset(b,level),upper=endInset(b,level+1)
+          for(const end of [0,1] as const){
+            if(upper[end]<=lower[end])continue
+            const i=end?plate.length/2-1:0
+            const a=plate[i],c=plate[plate.length-1-i],direction=endDirection(b,end)
+            const half=(upper[end]-lower[end])/2
+            const centre:Point=[(a[0]+c[0])/2+direction[0]*half,(a[1]+c[1])/2+direction[1]*half]
+            const elevation=b.level+top
+            terraceHandles.push({point:xy(centre,elevation),depth:depth(centre,elevation),terrace:{level,end,inset:lower[end]}})
+          }
+        })
       }else labels.push({p:xy(center,z),name:b.name,selected:b.id===selected})
     }
   })
@@ -398,13 +414,22 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
     ctx.fillStyle=chosen?editingBlue:'#fdfcf8';ctx.fill()
     ctx.fillStyle=chosen?'#fff':'#354f63';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(name,x,y+.5)
   })
-  if(heightHandle){
-    const [x,y]=heightHandle,active=scene.activeHandle==='height'
-    const colour=active?'#fff':editingBlue
-    dot(heightHandle,editingBlue,8,active)
+  const opaqueSurfaces=solidSurfaces.filter(surface=>surface.alpha===undefined)
+  const visibleTerraces=terraceHandles.filter(({point,depth})=>{
+    const surface=visibleSurface(opaqueSurfaces,point)
+    return !surface||surface.depth(point)<=depth+.05
+  })
+  function drawHeightHandle(point:Point,active:boolean){
+    const [x,y]=point,colour=active?'#fff':editingBlue
+    dot(point,editingBlue,8,active)
     path([[x,y-4.5],[x,y+4.5]],undefined,colour,1.4,false)
     path([[x-2.5,y-2],[x,y-4.5],[x+2.5,y-2]],undefined,colour,1.4,false)
     path([[x-2.5,y+2],[x,y+4.5],[x+2.5,y+2]],undefined,colour,1.4,false)
+  }
+  if(heightHandle)drawHeightHandle(heightHandle,scene.activeHandle==='height')
+  for(const {point,terrace} of visibleTerraces){
+    const active=scene.activeHandle
+    drawHeightHandle(point,typeof active==='object'&&active!==null&&active.end===terrace.end&&active.inset===terrace.inset)
   }
   const block=editFrontage?project.blocks.find(b=>b.id===selected && (!plan||floor<floors(b))):undefined
   const setbackHandles:Point[]=[]
@@ -460,6 +485,14 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
     setbackHandles,pickFloor:(point:Point)=>{
       const surface=visibleSurface(solidSurfaces,point)
       return surface?.floor??0
+    },
+    terraceAt:(point:Point)=>{
+      let closest=12,hit:TerraceHandle|undefined
+      for(const {point:centre,terrace} of visibleTerraces){
+        const distance=length(point,centre)
+        if(distance<closest){closest=distance;hit=terrace}
+      }
+      return hit
     },
     heightAt:(point:Point,handleOnly=false)=>!!heightHandle&&(length(point,heightHandle)<12||!handleOnly&&pickSurface(solidSurfaces,point,true)===selected)}
 }
