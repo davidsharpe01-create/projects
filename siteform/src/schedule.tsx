@@ -53,7 +53,16 @@ function ScheduleTable({label,heading,rows}:{label:string;heading:string;rows:{n
 }
 const levelName=(i:number)=>i===0?'Ground':`Level ${i}`
 
-export function SchedulePage({name,project,totals,onBack}:{name:string;project:Project;totals:ReturnType<typeof import('./model').development>;onBack:()=>void}){
+export function ProjectViews({current,onChange}:{current:'model'|'schedule';onChange:()=>void}){
+  return <nav className="project-views segmented" aria-label="Project views">
+    <button type="button" aria-current={current==='model'?'page':undefined} className={current==='model'?'active':''}
+      onClick={current==='schedule'?onChange:undefined}>Model</button>
+    <button type="button" aria-current={current==='schedule'?'page':undefined} className={current==='schedule'?'active':''}
+      onClick={current==='model'?onChange:undefined}>Schedule</button>
+  </nav>
+}
+
+export function SchedulePage({name,project,totals,onBack,onCsv}:{name:string;project:Project;totals:ReturnType<typeof import('./model').development>;onBack:()=>void;onCsv:()=>void}){
   const blocks=scheduleBlocks(project)
   const levels=Array.from({length:Math.max(0,...blocks.map(block=>block.byLevel.length))},(_,i)=>({
     name:levelName(i),measures:sum(blocks.flatMap(block=>block.byLevel[i]?[block.byLevel[i]]:[]))
@@ -65,10 +74,13 @@ export function SchedulePage({name,project,totals,onBack}:{name:string;project:P
     try{window.print()}finally{document.title=title}
   }
   return <main className="schedule-page">
-    <nav className="schedule-actions" aria-label="Schedule actions">
-      <button className="back-to-sites" onClick={onBack}><Icon name="right"/>Back to model</button>
-      <button className="schedule-print" onClick={print}><Icon name="download"/>Export PDF</button>
-    </nav>
+    <div className="schedule-actions">
+      <ProjectViews current="schedule" onChange={onBack}/>
+      <div className="schedule-downloads">
+        <button type="button" onClick={onCsv}>Download CSV</button>
+        <button type="button" className="schedule-print" onClick={print}><Icon name="download"/>Export PDF</button>
+      </div>
+    </div>
     <header className="schedule-heading"><p>{name}</p><h1>Development schedule</h1></header>
     <dl className="schedule-metrics">
       <div><dt>Homes</dt><dd>{format(totals.homes)}</dd></div>

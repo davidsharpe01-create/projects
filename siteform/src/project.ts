@@ -27,7 +27,7 @@ export function isDefaultAddress(anchor:Project['anchor']) {
   return anchor?.lat===defaultAddress.anchor.lat&&anchor.lon===defaultAddress.anchor.lon
 }
 
-export function restoreProject(saved:string|null):Project {
+export function restoreProject(saved:string|null,requireProject=false):Project {
   try{
     const value=JSON.parse(saved??'null')
     if(value&&Array.isArray(value.blocks)&&Array.isArray(value.boundary)&&value.targets&&value.colours){
@@ -35,6 +35,7 @@ export function restoreProject(saved:string|null):Project {
       if(JSON.stringify(value)!==JSON.stringify(legacySample))return value
     }
   }catch{}
+  if(requireProject)throw new Error('Choose a valid project JSON exported from Project settings.')
   return blankProject()
 }
 

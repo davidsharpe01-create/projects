@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react'
-import {blankProject,restoreProject,siteLocation} from './project'
+import {blankProject,restoreProject} from './project'
 import type {Project} from './model'
 import {draw,fitCamera,home} from './scene'
 import {emptyContext} from './context'
@@ -59,6 +59,7 @@ export function SiteWorkspace({editor}:{editor:(site:Site,close:()=>void,saved:(
   const [site,setSite]=useState<Site>()
   const [form,setForm]=useState<'new'|'import'>()
   const [name,setName]=useState('')
+  const [importFile,setImportFile]=useState<File>()
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const [imported,setImported]=useState(false)
@@ -78,44 +79,56 @@ export function SiteWorkspace({editor}:{editor:(site:Site,close:()=>void,saved:(
     setBusy(true)
     setError('')
     try{
-      const created=await sitesRequest<Site>('POST',{name:name.trim(),project:form==='import'?browserSite:blankProject()})
-      if(form==='import')setImported(true)
+      let project=blankProject()
+      if(form==='import'){
+        if(importFile){
+          if(importFile.size>2_000_000)throw new Error('This project file is too large.')
+          project=restoreProject(await importFile.text(),true)
+        }else if(browserSite&&!imported)project=browserSite
+        else throw new Error('Choose a project JSON file.')
+      }
+      const created=await sitesRequest<Site>('POST',{name:name.trim(),project})
+      if(form==='import'&&!importFile)setImported(true)
       update(created)
       setSite(created)
       setForm(undefined)
       setName('')
-    }catch(failure){setError(failure instanceof Error?failure.message:'Could not create site.')}
+    }catch(failure){setError(failure instanceof Error?failure.message:'Could not save the project.')}
     finally{setBusy(false)}
   }
   if(site)return editor(site,()=>{
     setSite(undefined)
-    setSites(undefined)
     setAttempt(value=>value+1)
   },update)
   return <main className="sites-overview">
     <header className="sites-heading"><h1>Projects</h1>
       <div className="sites-actions">
-        {browserSite&&!imported&&<button type="button" disabled={!sites||busy} onClick={()=>{setName('');setForm('import')}}>Import project</button>}
-        <button className="primary" type="button" disabled={!sites||busy} onClick={()=>{setName('');setForm('new')}}><Icon name="plus"/>New site</button>
+        <button type="button" disabled={!sites||busy} onClick={()=>{setName('');setImportFile(undefined);setError('');setForm('import')}}>Import project</button>
+        <button className="primary" type="button" disabled={!sites||busy} onClick={()=>{setName('');setError('');setForm('new')}}><Icon name="plus"/>New project</button>
       </div>
     </header>
     {form&&<form className="site-create" onSubmit={create}>
-      <label>Site name <input autoFocus value={name} onChange={event=>setName(event.target.value)} maxLength={100} required/></label>
-      <button className="primary" disabled={busy||!name.trim()}>{form==='import'?'Import project':'Create site'}</button>
+      <label>Project name <input autoFocus value={name} onChange={event=>setName(event.target.value)} maxLength={100} required/></label>
+      {form==='import'&&<label>Project JSON {browserSite&&!imported&&<small>(optional to import your browser project)</small>}
+        <input type="file" accept=".json,application/json" required={!browserSite||imported} onChange={event=>{
+          const file=event.currentTarget.files?.[0]
+          setImportFile(file)
+          if(file&&!name.trim())setName(file.name.replace(/\.json$/i,'').slice(0,100))
+        }}/>
+      </label>}
+      <button className="primary" disabled={busy||!name.trim()||form==='import'&&!importFile&&(!browserSite||imported)}>{form==='import'?'Import project':'Create project'}</button>
       <button type="button" disabled={busy} onClick={()=>{setForm(undefined);setError('')}}>Cancel</button>
     </form>}
     {error&&<p role="alert">{error} {!sites&&<button type="button" onClick={()=>{setError('');setAttempt(value=>value+1)}}>Retry</button>}</p>}
-    {!sites&&!error&&<p role="status">Loading sites…</p>}
-    {sites?.length===0&&!form&&<div className="sites-empty"><Icon name="building" size={26}/><h2>No saved sites yet</h2><p>Create a site to start a model.</p></div>}
+    {!sites&&!error&&<p role="status">Loading projects…</p>}
+    {sites?.length===0&&!form&&<div className="sites-empty"><Icon name="building" size={26}/><h2>No saved projects yet</h2><p>Create a project to start a model.</p></div>}
     <div className="sites-grid">
-      {sites?.map(item=>{
-        const location=siteLocation(item.project)
-        return <button className="site-card" key={item.id} onClick={()=>setSite(item)}>
-          <Preview project={item.project}/>
-          <span className="site-card-details"><span><strong>{item.name}</strong><small>{location?
-            `${location.lat.toFixed(5)}°, ${location.lon.toFixed(5)}°`:'No mapped boundary yet'}</small></span><Icon name="right" size={16}/></span>
-        </button>
-      })}
+      {sites?.map(item=><button className="site-card" key={item.id} onClick={()=>setSite(item)}>
+        <Preview project={item.project}/>
+        <span className="site-card-details"><span><strong>{item.name}</strong>
+          <small>Edited {new Date(item.updatedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</small>
+        </span><Icon name="right" size={16}/></span>
+      </button>)}
     </div>
   </main>
 }

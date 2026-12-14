@@ -8,7 +8,7 @@ import {loadAerial,mapboxToken,type AerialTile} from './aerial'
 import {loadContext,emptyContext,type ContextData} from './context'
 import {defaultAddress,isDefaultAddress,siteLocation} from './project'
 import {SiteWorkspace,saveSite,type Site} from './sites'
-import {SchedulePage} from './schedule'
+import {ProjectViews,SchedulePage} from './schedule'
 import {apartmentLayout,apartmentSettings,areaTarget,defaultApartmentOptions,type ApartmentOptions} from './apartment'
 import {defaultMix,dwellingTypes,ndss,ndssVersion,type DwellingType} from './ndss'
 import './style.css'
@@ -69,7 +69,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const [showSchedule,setShowSchedule]=useState(false)
   const [showInspector,setShowInspector]=useState(false)
   const [addingVertex,setAddingVertex]=useState(false)
-  const [openPanel,setOpenPanel]=useState<'project'|'tools'|null>(null)
+  const [toolsOpen,setToolsOpen]=useState(false)
   const sheetStart=useRef<number|null>(null)
   const sheetSwiped=useRef(false)
   const atDefault=isDefaultAddress(project.anchor)
@@ -127,7 +127,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const [draft,setDraft]=useState<Point[]>([])
   const [pointer,setPointer]=useState<Point|null>(null)
   const [preview,setPreview]=useState<Project|null>(null)
-  const [menu,setMenu]=useState<'layers'|'export'|'help'|'location'|null>(null)
+  const [menu,setMenu]=useState<'view'|'help'|'settings'|null>(null)
   const [latitude,setLatitude]=useState(String(project.anchor?.lat??defaultAddress.anchor.lat))
   const [longitude,setLongitude]=useState(String(project.anchor?.lon??defaultAddress.anchor.lon))
   const [notice,setNotice]=useState('')
@@ -213,10 +213,10 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
     return()=>ro.disconnect()
   },[])
   useLayoutEffect(()=>{
-    if(!canvas.current)return
+    if(!canvas.current||showSchedule)return
     scene.current=draw(canvas.current,{activeHandle,showFloorplates,camera,plan,floor:Math.min(floor,storyCount-1),editFloor:selectedFloor,project:preview??project,selected:selection,draft,pointer,guide,layers,opacity,editFrontage:tool==='select',drawBuilding:isBuildingTool(tool),editBoundary:tool==='vertices',context:contextStatus?.data??emptyContext,aerial:aerial?.tiles??[],ghosted})
 
-  },[activeHandle,showFloorplates,camera,plan,floor,selectedFloor,project,preview,selection,draft,pointer,guide,size,layers,opacity,tool,contextStatus,aerial,ghosted])
+  },[showSchedule,activeHandle,showFloorplates,camera,plan,floor,selectedFloor,project,preview,selection,draft,pointer,guide,size,layers,opacity,tool,contextStatus,aerial,ghosted])
   function commit(next:Project,trimUpper=false){
     for(const block of next.blocks){
       const layout=apartmentLayout(block,next)
@@ -354,6 +354,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   }
   function start(e:PointerEvent<HTMLCanvasElement>){
     drawingClick.current=null
+    setToolsOpen(false)
     if(e.pointerType==='touch'){
       touches.current.set(e.pointerId,viewPoint(e))
       if(touches.current.size>1||pinch.current){
@@ -660,9 +661,9 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   function zoom(delta:number,anchor?:Point){
     setCamera(c=>zoomCamera(c,delta,anchor))
   }
-  function fitModel(){
+  function fitModel(view=camera){
     const {clientWidth,clientHeight}=canvas.current!
-    setCamera(fitCamera(clientWidth,clientHeight,camera,plan,project))
+    setCamera(fitCamera(clientWidth,clientHeight,view,plan,project))
   }
   useEffect(()=>{
     const node=canvas.current
@@ -688,7 +689,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   function download(kind:'csv'|'json'){
     const blob=new Blob([kind==='csv'?csv(project):JSON.stringify(project,null,2)],{type:kind==='csv'?'text/csv;charset=utf-8':'application/json'})
     const url=URL.createObjectURL(blob),a=document.createElement('a')
-    a.href=url;a.download='masterplan.'+kind;a.click()
+    a.href=url;a.download=site.name+(kind==='csv'?' - Development schedule.csv':'.json');a.click()
     setTimeout(()=>URL.revokeObjectURL(url),1000)
     setMenu(null)
   }
@@ -702,59 +703,46 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   return <>
   <div className={showSchedule?"app schedule-hidden-model":"app"} inert={showSchedule}>
     <div className="workspace-panels">
-    <details className="workspace-panel project-panel" open={openPanel==='project'}>
-      <summary onClick={event=>{event.preventDefault();setMenu(null);setOpenPanel(open=>open==='project'?null:'project')}}><span>Project</span><Icon name="chevron" size={16}/></summary>
-      <div className="topbar">
-        <strong className="project-panel-name">{site.name}</strong>
-        <div className="editor-site">
-        <Button icon="right" kind="back-to-sites" onClick={()=>{
-          if(saved&&!saveError||saveError&&window.confirm('Return to Sites and leave unsaved changes behind?'))close()
-        }} disabled={!saved&&!saveError}>Sites</Button>
-        <div className="site-location">
-          <button className="site-title" type="button" aria-expanded={menu==='location'} onClick={()=>setOption('location')}>
-            <span><strong>Map location</strong><small>{location?location.lat.toFixed(5)+'°, '+location.lon.toFixed(5)+'°':'Set map origin and draw redline'}</small></span>
-            <Icon name="chevron" size={13}/>
-          </button>
-          {menu==='location'&&<form className="popover location-menu" onSubmit={e=>{e.preventDefault();locate()}}>
-            <strong>Map origin</strong>
-            <label>Latitude <input aria-label="Latitude" inputMode="decimal" value={latitude} onChange={e=>setLatitude(e.target.value)}/></label>
-            <label>Longitude <input aria-label="Longitude" inputMode="decimal" value={longitude} onChange={e=>setLongitude(e.target.value)}/></label>
-            <p>The redline determines the site location. Changing the map origin moves the drawing to new coordinates.</p>
-            <button type="submit">Go to coordinates</button>
-            {!atDefault&&<button type="button" onClick={()=>{
-              const anchor={...defaultAddress.anchor}
-              setLatitude(String(anchor.lat));setLongitude(String(anchor.lon))
-              commit({...project,anchor});setCamera(home);setMenu(null)
-            }}>Use Bradford Street coordinates</button>}
-          </form>}
-        </div></div>
-      <div className="top-actions">
-        {saveError?<button className="save" title={saveError} onClick={()=>setRetry(count=>count+1)}><Icon name="warning" size={15}/>Retry save</button>:
-          <span className="save" role="status"><Icon name={saved?'check':'download'} size={15}/>{saved?'Saved to cloud':'Saving…'}</span>}
-        <Button icon="chart" kind="open-schedule" title="Schedule" onClick={()=>{setMenu(null);setShowSchedule(true)}}>Schedule</Button>
-        <div className="menu-anchor"><Button icon="download" kind="export" title="Export" onClick={()=>setOption('export')}>Export<Icon name="chevron" size={13}/></Button>
-          {menu==='export'&&<div className="popover export-menu"><button onClick={()=>download('csv')}>Development schedule <small>CSV</small></button><button onClick={()=>download('json')}>Project data <small>JSON</small></button></div>}
-        </div>
-      </div>
-      </div>
-    </details>
-    <div className={'workspace-panel tools-panel'+(openPanel==='tools'?' tools-expanded':'')}>
-      <button type="button" className="tools-disclosure" aria-expanded={openPanel==='tools'} aria-controls="design-tools"
-        onClick={()=>{setMenu(null);setOpenPanel(open=>open==='tools'?null:'tools')}}>
-        <Icon name="settings" size={16}/><span>Tools</span><Icon name="chevron" size={16}/>
+    <div className="workspace-panel project-identity">
+      <button className="project-back" type="button" onClick={()=>{
+        if(saved&&!saveError||saveError&&window.confirm('Return to Projects and leave unsaved changes behind?'))close()
+      }} disabled={!saved&&!saveError}><Icon name="right" size={15}/><span>Projects</span></button>
+      <strong className="project-panel-name" title={site.name}>{site.name}</strong>
+      {saveError?<button className="project-save save-failed" title={saveError} onClick={()=>setRetry(count=>count+1)}><Icon name="warning" size={15}/>Retry save</button>:
+        <span className="project-save" role="status" title={saved?'Saved to cloud':'Saving…'}><Icon name={saved?'check':'download'} size={15}/><span className="sr-only">{saved?'Saved to cloud':'Saving…'}</span></span>}
+      <button className="project-settings" type="button" aria-label="Project settings" title="Project settings"
+        aria-expanded={menu==='settings'} onClick={()=>{setToolsOpen(false);setOption('settings')}}><Icon name="settings" size={17}/></button>
+      {menu==='settings'&&<div className="popover project-settings-menu">
+        <form onSubmit={e=>{e.preventDefault();locate()}}>
+          <strong>Map origin</strong>
+          {location&&<p>Site location {location.lat.toFixed(5)}°, {location.lon.toFixed(5)}°</p>}
+          <label>Latitude <input inputMode="decimal" value={latitude} onChange={e=>setLatitude(e.target.value)}/></label>
+          <label>Longitude <input inputMode="decimal" value={longitude} onChange={e=>setLongitude(e.target.value)}/></label>
+          <p>The redline determines the site location. Changing the map origin moves the drawing to new coordinates.</p>
+          <button type="submit">Go to coordinates</button>
+          {!atDefault&&<button type="button" onClick={()=>{
+            const anchor={...defaultAddress.anchor}
+            setLatitude(String(anchor.lat));setLongitude(String(anchor.lon))
+            commit({...project,anchor});setCamera(home);setMenu(null)
+          }}>Use Bradford Street coordinates</button>}
+        </form>
+        <button className="settings-download" type="button" onClick={()=>download('json')}>Download project <small>JSON</small></button>
+      </div>}
+    </div>
+    <div className={'workspace-panel tools-panel'+(toolsOpen?' tools-expanded':'')}>
+      <button type="button" className="tools-disclosure" aria-expanded={toolsOpen} aria-controls="design-tools"
+        onClick={()=>{setMenu(null);setToolsOpen(open=>!open)}}>
+        <Icon name="settings" size={16}/><span>{tool==='select'?'Tools':tools.find(item=>item.id===tool)?.name??(tool==='vertices'?'Boundary':tool==='ghost'?'Ghost':'Show')}</span><Icon name="chevron" size={14}/>
       </button>
       <section id="design-tools" className="toolbar" aria-label="Design tools">
       <div className="toolset">
         {tools.map(t=><Button key={t.id} icon={t.icon} kind="tool" title={t.name}
-          active={tool===t.id||(t.id==='boundary'&&tool==='vertices')} onClick={()=>choose(t.id)}><span>{t.name}</span></Button>)}
+          active={tool===t.id||(t.id==='boundary'&&tool==='vertices')} onClick={()=>{choose(t.id);setToolsOpen(false)}}><span>{t.name}</span></Button>)}
         <Button icon="ghost" kind="tool ghost-tool" title="Ghost existing buildings" active={tool==='ghost'}
-          disabled={!layers.context||!contextStatus?.data.buildings.length} onClick={()=>choose(tool==='ghost'?'select':'ghost')}>
+          disabled={!layers.context||!contextStatus?.data.buildings.length} onClick={()=>{choose(tool==='ghost'?'select':'ghost');setToolsOpen(false)}}>
           <span>Ghost</span>
         </Button>
         <div className="tool-divider history"><Button icon="undo" kind="square" title="Undo" disabled={!history.past.length} onClick={undo}/><Button icon="redo" kind="square" title="Redo" disabled={!history.future.length} onClick={redo}/></div>
-      </div>
-      <div className="view-actions">
-        <div className="segmented"><Button icon="cube" active={!plan} onClick={()=>switchView(false)}>3D</Button><Button icon="plan" active={plan} onClick={()=>switchView(true)}>Plan</Button></div>
       </div>
       <div className="tool-preferences"><label className="snap" title="Snapping"><input aria-label="Snapping" type="checkbox" checked={snap} onChange={e=>{setSnap(e.target.checked);setGuide(undefined)}}/><span>Snapping</span></label>
       <span className="foot-divider"/><div className="menu-anchor help"><Button icon="help" title="Workspace help" kind="square" onClick={()=>setOption('help')}/>
@@ -764,9 +752,15 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
     </section>
     </div>
         <div className="menu-anchor workspace-layers">
-          <Button icon="layers" title="Layers" kind="layer-button" active={menu==='layers'} onClick={()=>{setOpenPanel(null);setOption('layers')}}>Layers</Button>
-          {menu==='layers'&&<div className="popover layers-menu">
-            <strong>Display layers</strong>
+          <button type="button" className="layer-button" aria-expanded={menu==='view'} onClick={()=>{setToolsOpen(false);setOption('view')}}>
+            <Icon name="layers" size={17}/>View<Icon name="chevron" size={13}/>
+          </button>
+          {menu==='view'&&<div className="popover layers-menu">
+            <div className="segmented" role="group" aria-label="Model view">
+              <button type="button" aria-pressed={!plan} className={!plan?'active':''} onClick={()=>{if(plan)switchView(false);setMenu(null)}}><Icon name="cube"/>3D</button>
+              <button type="button" aria-pressed={plan} className={plan?'active':''} onClick={()=>{if(!plan)switchView(true);setMenu(null)}}><Icon name="plan"/>Plan</button>
+            </div>
+            <strong>Layers</strong>
             {([['context','Existing buildings'],['aerial','Aerial imagery'],['streets','Street names'],['travel','Travel distances'],['floorplates','All floorplates'],['grid','10 m grid']] as const).filter(([id])=>id==='aerial'?!!(anchor&&mapboxToken):id!=='context'&&id!=='streets'||!!anchor).map(([id,label])=><label key={id}><input type="checkbox" checked={layers[id]} onChange={e=>{
               if(id==='aerial'&&!e.target.checked)setImagery(undefined)
               setLayers({...layers,[id]:e.target.checked})
@@ -774,8 +768,10 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
             }}/>{label}</label>)}
             {ghosted.size>0&&<button type="button" onClick={()=>setGhosted(new Set())}>Restore all existing buildings</button>}
             <label className="range">Massing opacity<input aria-label="Massing opacity" type="range" min=".25" max="1" step=".05" value={opacity} onChange={e=>setOpacity(Number(e.target.value))}/></label>
+            <button className="reset-view" type="button" onClick={()=>{fitModel(home);setMenu(null)}}>Reset view</button>
           </div>}
         </div>
+        <ProjectViews current="model" onChange={()=>{setMenu(null);setToolsOpen(false);setShowSchedule(true)}}/>
     </div>
     <main className="model-layout">
       <section className="workspace" aria-label="Site workspace">
@@ -858,8 +854,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
           </div>
           <div className="summary-grid" aria-live="polite">
             <div><span>Homes</span><strong>{summary.homes===null?'—':format(summary.homes)}</strong></div>
-            {selected?<div><span>GIA</span><strong>{summary.gia===null?'—':format(summary.gia)} <small>m²</small></strong></div>:
-              <div><span title="Dwellings per hectare">Density</span><strong>{totals.site&&totals.density!==null?format(totals.density,1):'—'} <small>dph</small></strong></div>}
+            <div><span title="Dwellings per hectare">Density</span><strong>{summary.site&&summary.density!==null?format(summary.density,1):'—'} <small>dph</small></strong></div>
             <div title="Level 1 and above: net dwelling area ÷ gross internal area of modelled houses and subdivided apartment blocks">
               <span>Efficiency (L1+)</span><strong>{summary.efficiency===null?'—':format(summary.efficiency,1)+'%'}</strong><small>NIA / GIA</small>
             </div>
@@ -874,13 +869,13 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
                 if(apartmentAreaPerHome!==totals.apartmentAreaPerHome)commit({...project,apartmentAreaPerHome})
               }}/>
           </div>}
-          {!selected&&<><h2 className="gia-heading">GIA by use</h2>
+          <h2 className="gia-heading">GIA by use</h2>
           <dl className="gia-breakdown" aria-live="polite">
             {(['house','apartment','office','pbsa'] as const).map(type=><div key={type}>
               <dt>{blockTypes[type].legend}</dt>
-              <dd>{totals.giaByUse[type]===null?'—':format(totals.giaByUse[type])+' m²'}</dd>
+              <dd>{summary.giaByUse[type]===null?'—':format(summary.giaByUse[type])+' m²'}</dd>
             </div>)}
-          </dl></>}
+          </dl>
         </div>
         {selected&&s&&<Panel title={selected.name+' properties'} icon="settings">
           <div className="properties" key={selected.id}>
@@ -955,7 +950,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
         </Panel>}
         <Panel key={String(showInspector)} title="Dwelling types" icon="settings">
           <section className="properties dwelling-settings" aria-labelledby="apartment-types">
-            <h3 id="apartment-types">Apartment types</h3>
+            <div className="mix-heading"><h3 id="apartment-types">Apartment types</h3><span aria-live="polite">Target mix total <strong>{format(dwellingTypes.reduce((sum,type)=>sum+targetMix[type],0))}%</strong></span></div>
             <div className="property-grid">
               <NumberField label="Clear corridor width" value={settings.corridor} min={1} step={.1} update={corridor=>commit({...project,apartmentSettings:{...settings,corridor}})}/>
               <NumberField label="Non-HRB travel limit" value={settings.nonHrbTravel} min={1} step={.1} update={nonHrbTravel=>commit({...project,apartmentSettings:{...settings,nonHrbTravel}})}/>
@@ -979,7 +974,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
                     commit({...project,apartmentSettings:{...settings,targets:{...settings.targets,[type]:value}}})}/>}
                 </td></tr>)}</tbody>
             </table>
-            <p className="summary-note">Actual mix counts subdivided apartments. Mix edits apply to new subdivisions. Apply them to existing blocks when ready.</p>
+            <p className="summary-note">Changing a target share redistributes the other shares to total 100%. Apply the target mix to update existing subdivisions.</p>
             <button type="button" className="secondary" disabled={!totals.generatedApartments} onClick={()=>commit({...project,blocks:project.blocks.map(b=>b.apartmentLayout?{...b,apartmentLayout:{...b.apartmentLayout,mix:{...targetMix}}}:b)})}>Apply target mix to all subdivisions</button>
             <p className="summary-note">{ndssVersion}. Area and route checks are indicative. Room dimensions and storage are pending.</p>
           </section>
@@ -1007,7 +1002,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
     </main>
 
   </div>
-  {showSchedule&&<SchedulePage name={site.name} project={project} totals={totals} onBack={()=>setShowSchedule(false)}/>}
+  {showSchedule&&<SchedulePage name={site.name} project={project} totals={totals} onCsv={()=>download('csv')} onBack={()=>setShowSchedule(false)}/>}
   </>
 }
 createRoot(document.getElementById('root')!).render(<SiteWorkspace editor={(site,close,saved)=><App key={site.id} site={site} close={close} onSaved={saved}/>}/>)
