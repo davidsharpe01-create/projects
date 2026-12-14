@@ -10,7 +10,7 @@ import {defaultAddress,isDefaultAddress,siteLocation} from './project'
 import {SiteWorkspace,saveSite,type Site} from './sites'
 import {SchedulePage} from './schedule'
 import {apartmentLayout,apartmentSettings,areaTarget,defaultApartmentOptions,type ApartmentOptions} from './apartment'
-import {dwellingTypes,ndss,ndssVersion} from './ndss'
+import {defaultMix,dwellingTypes,ndss,ndssVersion,type DwellingType} from './ndss'
 import './style.css'
 
 type Tool=BlockType|'select'|'boundary'|'move'|'rotate'|'measure'|'vertices'|'ghost'|'show'
@@ -27,6 +27,25 @@ const tools:{id:Tool;icon:string;name:string}[]=[
 const format=(n:number,places=0)=>n.toLocaleString('en-GB',{maximumFractionDigits:places,minimumFractionDigits:places})
 const pointDiff=(p:Point,q:Point):Point=>[p[0]-q[0],p[1]-q[1]]
 type Drag={screen:Point;point:Point;camera:Camera;project:Project;id:string|null;action:'orbit'|'pan'|'move'|'rotate'|'vertices'|'height'|'setback'|'draw';vertex:number;changed:boolean;last:Point;navigation:boolean;floor:number;terrace?:TerraceHandle}
+
+function balanceMix(mix:Record<DwellingType,number>,edited?:DwellingType,value=0){
+  const types=dwellingTypes.filter(type=>type!==edited)
+  const remaining=100-value
+  const sum=types.reduce((total,type)=>total+mix[type],0)
+  const weights=sum>0?mix:defaultMix
+  const weightTotal=types.reduce((total,type)=>total+weights[type],0)
+  const shares=types.map(type=>{
+    const exact=remaining*weights[type]/weightTotal
+    return {type,whole:Math.floor(exact),remainder:exact-Math.floor(exact)}
+  }).sort((a,b)=>b.remainder-a.remainder)
+  const leftover=remaining-shares.reduce((total,share)=>total+share.whole,0)
+  const balanced={...mix}
+  for(const [index,share] of shares.entries()){
+    balanced[share.type]=share.whole+(index<leftover?1:0)
+  }
+  if(edited)balanced[edited]=value
+  return balanced
+}
 
 function NumberField({label,value,update,min,max,step=1,unit='m'}:{label:string;value:number;update:(n:number)=>void|boolean;min:number;max?:number;step?:number;unit?:string}){
   const [draft,change]=useState(String(value))
@@ -151,6 +170,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const drawingClick=useRef<Point|null>(null)
   const totals=useMemo(()=>development(project),[project])
   const settings=apartmentSettings(project)
+  const targetMix=balanceMix(settings.mix)
   const selectedLayout=selected?apartmentLayout(selected,project):undefined
   const selectedUnits=selectedLayout?.ok?selectedLayout.floors.flatMap(f=>f.units):[]
   const summary=useMemo(()=>selected?development({...project,blocks:[selected]}):totals,[selected,project,totals])
@@ -253,7 +273,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   }
   function subdivide(block:Block){
     const mode=block.depth<14?'single':'double'
-    if(commit({...project,blocks:project.blocks.map(b=>b===block?{...b,apartmentLayout:{...defaultApartmentOptions,mode,mix:{...settings.mix}}}:b)})){
+    if(commit({...project,blocks:project.blocks.map(b=>b===block?{...b,apartmentLayout:{...defaultApartmentOptions,mode,mix:{...targetMix}}}:b)})){
       if(!plan){setRevealedBlock(block.id);setFloor(0)}
     }
   }
@@ -915,7 +935,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
                   <NumberField label="Ground floor communal" value={selected.apartmentLayout.communal??0} min={0} max={100-(selected.apartmentLayout.commercial??0)} unit="%" update={communal=>updateLayout(selected,{communal})}/>
                 </div>
                 <p className="summary-note">Ground floor uses are shares of the bays after core and corridor space. Homes count complete units.</p>
-                <button type="button" className="secondary" onClick={()=>updateLayout(selected,{mix:{...settings.mix}})}>Apply target mix to this block</button>
+                <button type="button" className="secondary" onClick={()=>updateLayout(selected,{mix:{...targetMix}})}>Apply target mix to this block</button>
               </>:<button type="button" className="primary" onClick={()=>subdivide(selected)}>Subdivide into apartments</button>}
             </div>}
             <div className="property-actions">
@@ -947,19 +967,20 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
                 commit({...project,apartmentSettings:{...settings,frontages}})
               }}/>)}
             </div>
-            <table className="mix-table"><thead><tr><th>Type</th><th>Target mix</th><th>Target area</th><th>Actual</th></tr></thead>
+            <table className="mix-table"><thead><tr><th>Type</th><th>Target mix</th><th>Actual mix</th><th>Target area</th></tr></thead>
               <tbody>{dwellingTypes.map(type=><tr key={type}><th scope="row"><label className="dwelling-colour">
                 <input type="color" aria-label={type+' apartment colour'} value={settings.colours?.[type]??ndss[type].colour}
                   onChange={e=>commit({...project,apartmentSettings:{...settings,colours:{...settings.colours,[type]:e.target.value}}})}/>{type}
               </label></th>
-                <td><NumberField label={type+' mix'} value={settings.mix[type]} min={0} max={100} unit="%" update={value=>commit({...project,apartmentSettings:{...settings,mix:{...settings.mix,[type]:value}}})}/></td>
+                <td><NumberField label={type+' mix'} value={targetMix[type]} min={0} max={100} unit="%" update={value=>commit({...project,apartmentSettings:{...settings,mix:balanceMix(settings.mix,type,value)}})}/></td>
+                <td>{totals.apartmentMix[type]}{totals.generatedApartments>0&&<small> {format(100*(totals.apartmentMix[type])/totals.generatedApartments,0)}%</small>}</td>
                 <td>{type==='3B5P'||type==='3B6P'?<span>{format(areaTarget(type,project),1)} m²</span>:
                   <NumberField label={type+' apartment target area'} value={areaTarget(type,project)} min={ndss[type].areas[0]} step={.1} unit="m²" update={value=>
                     commit({...project,apartmentSettings:{...settings,targets:{...settings.targets,[type]:value}}})}/>}
-                </td><td>{totals.apartmentMix[type]}{totals.generatedApartments>0&&<small> {format(100*(totals.apartmentMix[type])/totals.generatedApartments,0)}%</small>}</td></tr>)}</tbody>
+                </td></tr>)}</tbody>
             </table>
             <p className="summary-note">Actual mix counts subdivided apartments. Mix edits apply to new subdivisions. Apply them to existing blocks when ready.</p>
-            <button type="button" className="secondary" disabled={!totals.generatedApartments} onClick={()=>commit({...project,blocks:project.blocks.map(b=>b.apartmentLayout?{...b,apartmentLayout:{...b.apartmentLayout,mix:{...settings.mix}}}:b)})}>Apply target mix to all subdivisions</button>
+            <button type="button" className="secondary" disabled={!totals.generatedApartments} onClick={()=>commit({...project,blocks:project.blocks.map(b=>b.apartmentLayout?{...b,apartmentLayout:{...b.apartmentLayout,mix:{...targetMix}}}:b)})}>Apply target mix to all subdivisions</button>
             <p className="summary-note">{ndssVersion}. Area and route checks are indicative. Room dimensions and storage are pending.</p>
           </section>
           <section className="properties dwelling-settings" aria-labelledby="house-types">
