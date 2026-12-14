@@ -718,9 +718,12 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
       </div>
       </div>
     </details>
-    <details className="workspace-panel tools-panel" open={openPanel==='tools'}>
-      <summary onClick={event=>{event.preventDefault();setMenu(null);setOpenPanel(open=>open==='tools'?null:'tools')}}><Icon name="settings" size={16}/><span>Tools</span><Icon name="chevron" size={16}/></summary>
-      <section className="toolbar" aria-label="Design tools">
+    <div className={'workspace-panel tools-panel'+(openPanel==='tools'?' tools-expanded':'')}>
+      <button type="button" className="tools-disclosure" aria-expanded={openPanel==='tools'} aria-controls="design-tools"
+        onClick={()=>{setMenu(null);setOpenPanel(open=>open==='tools'?null:'tools')}}>
+        <Icon name="settings" size={16}/><span>Tools</span><Icon name="chevron" size={16}/>
+      </button>
+      <section id="design-tools" className="toolbar" aria-label="Design tools">
       <div className="toolset">
         {tools.map(t=><Button key={t.id} icon={t.icon} kind="tool" title={t.name}
           active={tool===t.id||(t.id==='boundary'&&tool==='vertices')} onClick={()=>choose(t.id)}><span>{t.name}</span></Button>)}
@@ -733,13 +736,13 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
       <div className="view-actions">
         <div className="segmented"><Button icon="cube" active={!plan} onClick={()=>switchView(false)}>3D</Button><Button icon="plan" active={plan} onClick={()=>switchView(true)}>Plan</Button></div>
       </div>
-      <div className="tool-preferences"><label className="snap"><input type="checkbox" checked={snap} onChange={e=>{setSnap(e.target.checked);setGuide(undefined)}}/>Snapping</label>
+      <div className="tool-preferences"><label className="snap" title="Snapping"><input aria-label="Snapping" type="checkbox" checked={snap} onChange={e=>{setSnap(e.target.checked);setGuide(undefined)}}/><span>Snapping</span></label>
       <span className="foot-divider"/><div className="menu-anchor help"><Button icon="help" title="Workspace help" kind="square" onClick={()=>setOption('help')}/>
         {menu==='help'&&<div className="popover help-menu"><strong>Workspace controls</strong><p>Left-drag away from editing handles in Select to pan. Right-drag or middle-drag to orbit in 3D. Hold left and middle together to pan. In Plan, navigation drags pan. Roll the mouse wheel to zoom around the cursor. On touch screens, drag one finger on the scene to orbit in 3D, or start on a handle to edit. Drag two fingers to pan and pinch to zoom. Snapping follows building faces and angles, with a 0.5 m grid elsewhere.</p><p>Selecting a building opens its ground-floor frontage. Click above ground to select the lowest setback, then click a specific floor to edit it. Blue shading starts at the active floor and extends upwards. Drag a terrace height handle to raise or lower that setback. Click or tap a handle to pick it up, then click or tap again to place it. You can also drag a handle directly. Click empty space to finish. Press Delete or Backspace to delete the selected block.</p><p>Use Boundary → Edit boundary to adjust the redline. Use the toolbar to undo or redo and the block properties to duplicate or delete.</p><a href="https://www.openstreetmap.org/#map=19/52.4749/-1.889077" target="_blank" rel="noreferrer">Open UK map reference ↗</a></div>}
       </div>
       </div>
     </section>
-    </details>
+    </div>
         <div className="menu-anchor workspace-layers">
           <Button icon="layers" title="Layers" kind="layer-button" active={menu==='layers'} onClick={()=>{setOpenPanel(null);setOption('layers')}}>Layers</Button>
           {menu==='layers'&&<div className="popover layers-menu">

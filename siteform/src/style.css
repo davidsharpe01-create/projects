@@ -450,3 +450,38 @@ body:has(.sites-overview) { background: #f6f5f1; }
 }
 .workspace-layers .layer-button.active { background: var(--accent-wash); }
 .workspace-layers .layers-menu { width: min(245px,calc(100vw - 2 * var(--panel-inset))); }
+
+.tools-disclosure {
+  min-height: 40px; padding: 8px 12px; border-radius: inherit; font-size: 13px; font-weight: 600;
+}
+.tools-expanded .tools-disclosure svg:last-child { transform: rotate(180deg); }
+@media screen and (max-width: 700px) {
+  .tools-panel:not(.tools-expanded) .toolbar { display: none; }
+}
+@media screen and (min-width: 701px) {
+  .workspace-panels { width: max-content; max-width: calc(100% - 2 * var(--panel-inset)); }
+  .workspace-panel .topbar { right: auto; width: var(--panel-width); }
+  .tools-disclosure { display: none; }
+  .workspace-panel .toolbar {
+    display: flex; position: static; align-items: center; flex-wrap: nowrap; gap: 6px;
+    padding: 4px 6px; overflow: visible; background: transparent; border: 0; box-shadow: none;
+  }
+  .workspace-panel .toolset { display: flex; flex-wrap: nowrap; gap: 2px; }
+  .workspace-panel .tool { padding: 0 7px; }
+  .workspace-panel .view-actions, .tool-preferences {
+    flex-wrap: nowrap; border-left: 1px solid var(--line); padding-left: 6px;
+  }
+  .tool-preferences .help:has(.popover) { width: auto; }
+  .workspace-panel .toolbar .help-menu { position: absolute; top: calc(100% + 8px); bottom: auto; width: 250px; box-shadow: var(--floating-shadow); }
+  .tool-preferences .foot-divider { display: none; }
+  .app .sidebar { top: calc(var(--panel-inset) + 53px); }
+  .app .floor-picker, .app .context-status { top: 70px; }
+  .app .floor-picker ~ .context-status { top: 113px; }
+}
+@media screen and (min-width: 701px) and (max-width: 1330px) {
+  .workspace-panel .tool span, .tool-preferences .snap span { display: none; }
+  .workspace-panel .tool, .workspace-panel .history .square { width: 29px; justify-content: center; padding: 0; }
+  .workspace-panel .segmented button { min-width: 34px; padding: 0 5px; }
+  .workspace-panel .segmented svg { display: none; }
+  .workspace-panel .toolbar { gap: 4px; }
+}
