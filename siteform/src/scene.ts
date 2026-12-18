@@ -464,6 +464,41 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
     :editBoundary?boundary.map(p=>xy(p)):[]
   if(block)path(handles,undefined,editingBlue,2,false)
   handles.forEach((p,i)=>dot(p,block?editingBlue:boundaryRed,5.5,scene.activeHandle===i))
+  if(editBoundary&&boundary.length>=3){
+    const format=(value:number)=>value.toLocaleString('en-GB',{maximumFractionDigits:1})
+    const label=(value:string,[x,y]:Point)=>{
+      ctx.font='600 12px system-ui'
+      const width=ctx.measureText(value).width+16
+      ctx.beginPath()
+      ctx.roundRect(x-width/2,y-11,width,22,6)
+      ctx.fillStyle='#fffefd'
+      ctx.fill()
+      ctx.strokeStyle=boundaryRed
+      ctx.lineWidth=1
+      ctx.stroke()
+      ctx.fillStyle='#942125'
+      ctx.textAlign='center'
+      ctx.textBaseline='middle'
+      ctx.fillText(value,x,y)
+    }
+    boundary.forEach((point,index)=>{
+      const next=boundary[(index+1)%boundary.length]
+      const a=xy(point),b=xy(next)
+      const midpoint:Point=[(a[0]+b[0])/2,(a[1]+b[1])/2]
+      label(format(length(point,next))+' m',midpoint)
+    })
+    const triangles=earcut(boundary.flat())
+    let centre:Point=boundary[0],largest=0
+    for(let index=0;index<triangles.length;index+=3){
+      const [a,b,c]=triangles.slice(index,index+3).map(vertex=>boundary[vertex])
+      const size=area([a,b,c])
+      if(size>largest){
+        largest=size
+        centre=[(a[0]+b[0]+c[0])/3,(a[1]+b[1]+c[1])/3]
+      }
+    }
+    label(format(area(boundary))+' m²',xy(centre))
+  }
   if(draft.length){
     const colour=scene.drawBuilding?editingBlue:boundaryRed
     world(draft,undefined,colour,2,false)
