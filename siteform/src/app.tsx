@@ -58,10 +58,9 @@ function NumberField({label,value,update,min,max,step=1,unit='m'}:{label:string;
 function Button({icon,children,onClick,disabled=false,active=false,kind='',title}:{icon:string;children?:ReactNode;onClick:()=>void;disabled?:boolean;active?:boolean;kind?:string;title?:string}){
   return <button type="button" title={title} aria-label={title} disabled={disabled} aria-pressed={active||undefined} className={kind+' '+(active?'active':'')} onClick={onClick}><Icon name={icon}/>{children}</button>
 }
-function Panel({title,icon,children,count,initial=true}:{title:string;icon:string;children:ReactNode;count?:number;initial?:boolean}){
-  const [open,setOpen]=useState(initial)
-  return <section className="panel"><button type="button" className="panel-toggle" aria-expanded={open} onClick={()=>setOpen(!open)}>
-    <Icon name={icon}/><span>{title}</span>{count!==undefined&&<em>{count}</em>}<Icon size={14} name={open?'chevron':'right'}/>
+function Panel({title,icon,children,open,onToggle}:{title:string;icon:string;children:ReactNode;open:boolean;onToggle:()=>void}){
+  return <section className="panel"><button type="button" className="panel-toggle" aria-expanded={open} onClick={onToggle}>
+    <Icon name={icon}/><span>{title}</span><Icon size={14} name="chevron"/>
   </button>{open&&children}</section>
 }
 function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=>void}){
@@ -69,8 +68,11 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const project=history.current
   const [showSchedule,setShowSchedule]=useState(false)
   const [showInspector,setShowInspector]=useState(false)
+  const [propertiesOpen,setPropertiesOpen]=useState(true)
+  const [dwellingTypesOpen,setDwellingTypesOpen]=useState(true)
   const [addingVertex,setAddingVertex]=useState(false)
   const [toolsOpen,setToolsOpen]=useState(false)
+  const toolbarRef=useRef<HTMLDivElement>(null)
   const sheetStart=useRef<number|null>(null)
   const sheetSwiped=useRef(false)
   const atDefault=isDefaultAddress(project.anchor)
@@ -129,6 +131,33 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const [pointer,setPointer]=useState<Point|null>(null)
   const [preview,setPreview]=useState<Project|null>(null)
   const [menu,setMenu]=useState<'view'|'help'|'settings'|null>(null)
+  useEffect(()=>{
+    const disclosure=menu??(toolsOpen?'tools':null)
+    if(!disclosure)return
+    const scope=toolbarRef.current?.querySelector<HTMLElement>('[data-disclosure="'+disclosure+'"]')
+    const trigger=scope?.querySelector<HTMLButtonElement>('button[data-disclosure-trigger]')
+    function close(keepTools=false){
+      if(scope?.contains(document.activeElement))trigger?.focus()
+      setMenu(null)
+      if(!keepTools)setToolsOpen(false)
+    }
+    function outside(event:globalThis.PointerEvent){
+      if(!(event.target instanceof Element)||scope?.contains(event.target))return
+      close(menu==='help'&&!!event.target.closest('[data-disclosure="tools"]'))
+    }
+    function escape(event:KeyboardEvent){
+      if(event.key!=='Escape'||event.defaultPrevented)return
+      event.preventDefault()
+      close(menu==='help')
+      trigger?.focus()
+    }
+    document.addEventListener('pointerdown',outside)
+    document.addEventListener('keydown',escape)
+    return ()=>{
+      document.removeEventListener('pointerdown',outside)
+      document.removeEventListener('keydown',escape)
+    }
+  },[menu,toolsOpen])
   const [latitude,setLatitude]=useState(String(project.anchor?.lat??defaultAddress.anchor.lat))
   const [longitude,setLongitude]=useState(String(project.anchor?.lon??defaultAddress.anchor.lon))
   const [notice,setNotice]=useState('')
@@ -312,7 +341,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
     if(commit({...project,blocks:project.blocks.filter(b=>b.id!==selected.id)}))setSelection(null)
   }
   const deleteFromKeyboard=useEffectEvent((event:KeyboardEvent)=>{
-    if(showSchedule)return
+    if(showSchedule||event.defaultPrevented)return
     if(event.key==='Escape'&&pickedHandle.current){cancelPickedHandle();return}
     if(event.key==='Escape'&&addingVertex){setAddingVertex(false);return}
     if(event.key!=='Delete'&&event.key!=='Backspace')return
@@ -710,15 +739,15 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const shownFloor=Math.min(floor,storyCount-1)
   return <>
   <div className={showSchedule?"app schedule-hidden-model":"app"} inert={showSchedule}>
-    <div className="workspace-panels">
-    <div className="workspace-panel project-identity">
+    <div className="workspace-panels" ref={toolbarRef}>
+    <div className="workspace-panel project-identity" data-disclosure="settings">
       <button className="project-back" type="button" onClick={()=>{
         if(saved&&!saveError||saveError&&window.confirm('Return to Projects and leave unsaved changes behind?'))close()
       }} disabled={!saved&&!saveError}><Icon name="right" size={15}/><span>Projects</span></button>
       <strong className="project-panel-name" title={site.name}>{site.name}</strong>
       {saveError?<button className="project-save save-failed" title={saveError} onClick={()=>setRetry(count=>count+1)}><Icon name="warning" size={15}/>Retry save</button>:
         <span className="project-save" role="status" title={saved?'Saved to cloud':'Saving…'}><Icon name={saved?'check':'download'} size={15}/><span className="sr-only">{saved?'Saved to cloud':'Saving…'}</span></span>}
-      <button className="project-settings" type="button" aria-label="Project settings" title="Project settings"
+      <button className="project-settings" type="button" data-disclosure-trigger aria-label="Project settings" title="Project settings"
         aria-expanded={menu==='settings'} onClick={()=>{setToolsOpen(false);setOption('settings')}}><Icon name="settings" size={17}/></button>
       {menu==='settings'&&<div className="popover project-settings-menu">
         <form onSubmit={e=>{e.preventDefault();locate()}}>
@@ -737,8 +766,8 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
         <button className="settings-download" type="button" onClick={()=>download('json')}>Download project <small>JSON</small></button>
       </div>}
     </div>
-    <div className={'workspace-panel tools-panel'+(toolsOpen?' tools-expanded':'')}>
-      <button type="button" className="tools-disclosure" aria-expanded={toolsOpen} aria-controls="design-tools"
+    <div data-disclosure="tools" className={'workspace-panel tools-panel'+(toolsOpen?' tools-expanded':'')}>
+      <button type="button" className="tools-disclosure" data-disclosure-trigger aria-expanded={toolsOpen} aria-controls="design-tools"
         onClick={()=>{setMenu(null);setToolsOpen(open=>!open)}}>
         <Icon name="settings" size={16}/><span>{tool==='select'?'Tools':tools.find(item=>item.id===tool)?.name??(tool==='vertices'?'Boundary':tool==='ghost'?'Ghost':'Show')}</span><Icon name="chevron" size={14}/>
       </button>
@@ -753,14 +782,15 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
         <div className="tool-divider history"><Button icon="undo" kind="square" title="Undo" disabled={!history.past.length} onClick={undo}/><Button icon="redo" kind="square" title="Redo" disabled={!history.future.length} onClick={redo}/></div>
       </div>
       <div className="tool-preferences"><label className="snap" title="Snapping"><input aria-label="Snapping" type="checkbox" checked={snap} onChange={e=>{setSnap(e.target.checked);setGuide(undefined)}}/><span>Snapping</span></label>
-      <span className="foot-divider"/><div className="menu-anchor help"><Button icon="help" title="Workspace help" kind="square" onClick={()=>setOption('help')}/>
+      <span className="foot-divider"/><div className="menu-anchor help" data-disclosure="help"><button type="button" className="square" aria-label="Workspace help"
+        title="Workspace help" data-disclosure-trigger aria-expanded={menu==='help'} onClick={()=>setOption('help')}><Icon name="help"/></button>
         {menu==='help'&&<div className="popover help-menu"><strong>Workspace controls</strong><p>Left-drag away from editing handles in Select to pan. Right-drag or middle-drag to orbit in 3D. Hold left and middle together to pan. In Plan, navigation drags pan. Roll the mouse wheel to zoom around the cursor. On touch screens, drag one finger on the scene to orbit in 3D, or start on a handle to edit. Drag two fingers to pan and pinch to zoom. Snapping follows building faces and angles, with a 0.5 m grid elsewhere.</p><p>Selecting a building opens its ground-floor frontage. Click above ground to select the lowest setback, then click a specific floor to edit it. Blue shading starts at the active floor and extends upwards. Drag a terrace height handle to raise or lower that setback. Click or tap a handle to pick it up, then click or tap again to place it. You can also drag a handle directly. Click empty space to finish. Press Delete or Backspace to delete the selected block.</p><p>Use Boundary → Edit boundary to adjust the redline. Use the toolbar to undo or redo and the block properties to duplicate or delete.</p><a href="https://www.openstreetmap.org/#map=19/52.4749/-1.889077" target="_blank" rel="noreferrer">Open UK map reference ↗</a></div>}
       </div>
       </div>
     </section>
     </div>
-        <div className="menu-anchor workspace-layers">
-          <button type="button" className="layer-button" aria-expanded={menu==='view'} onClick={()=>{setToolsOpen(false);setOption('view')}}>
+        <div className="menu-anchor workspace-layers" data-disclosure="view">
+          <button type="button" className="layer-button" data-disclosure-trigger aria-expanded={menu==='view'} onClick={()=>{setToolsOpen(false);setOption('view')}}>
             <Icon name="layers" size={17}/>View<Icon name="chevron" size={13}/>
           </button>
           {menu==='view'&&<div className="popover layers-menu">
@@ -837,25 +867,6 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
         <div className="map-scale"><span>{scaleMetres} m</span><i style={{width:scaleMetres*scale}}/></div>
       </section>
       <aside className={'sidebar'+(showInspector?' inspector-expanded':'')} aria-label="Project inspector">
-        <button type="button" className="inspector-toggle" aria-expanded={showInspector} aria-controls="inspector-details"
-          aria-label={showInspector?'Collapse overview':'Expand overview'}
-          onPointerDown={event=>{
-            sheetSwiped.current=false
-            sheetStart.current=event.pointerType==='touch'?event.clientY:null
-            if(sheetStart.current!==null)event.currentTarget.setPointerCapture(event.pointerId)
-          }}
-          onPointerUp={event=>{
-            const start=sheetStart.current
-            sheetStart.current=null
-            if(start===null||Math.abs(event.clientY-start)<24)return
-            sheetSwiped.current=true
-            setShowInspector(event.clientY<start)
-          }}
-          onPointerCancel={()=>{sheetStart.current=null;sheetSwiped.current=false}}
-          onClick={event=>{
-            if(event.detail===0||!sheetSwiped.current)setShowInspector(open=>!open)
-            sheetSwiped.current=false
-          }}><Icon name="chevron" size={16}/></button>
         <div className="overview">
           <div className="heading"><div className="overview-title"><h1>{selected?.name??'Overview'}</h1>{selected&&<p className="block-typology">{blockTypes[selected.type].label}{selectedLayout?.ok&&selectedLayout.hrb?' (HRB)':''}</p>}</div>{selected&&<button type="button" className="secondary" onClick={()=>{choose('select');revealBlock(null);setEditFloor(0)}}>Clear selection</button>}
 
@@ -886,7 +897,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
             </div>)}
           </dl>
         </div>
-        {selected&&s&&<Panel title={selected.name+' properties'} icon="settings">
+        {selected&&s&&<Panel title={selected.name+' properties'} icon="settings" open={propertiesOpen} onToggle={()=>setPropertiesOpen(open=>!open)}>
           <div className="properties" key={selected.id}>
             <label className="field property-type"><span>Building type</span>
               <select value={selected.type} onChange={event=>changeBlockType(selected,event.target.value as BlockType)}>
@@ -968,7 +979,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
             </div>
           </div>
         </Panel>}
-        <Panel key={String(showInspector)} title="Dwelling types" icon="settings">
+        <Panel title="Dwelling types" icon="settings" open={dwellingTypesOpen} onToggle={()=>setDwellingTypesOpen(open=>!open)}>
           <section className="properties dwelling-settings" aria-labelledby="apartment-types">
             <div className="mix-heading"><h3 id="apartment-types">Apartment types</h3><span aria-live="polite">Target mix total <strong>{format(dwellingTypes.reduce((sum,type)=>sum+targetMix[type],0))}%</strong></span></div>
             <div className="property-grid">
@@ -1018,6 +1029,24 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
           </section>
         </Panel>
         </div>
+        <button type="button" className="inspector-toggle" aria-expanded={showInspector} aria-controls="inspector-details"
+          onPointerDown={event=>{
+            sheetSwiped.current=false
+            sheetStart.current=event.pointerType==='touch'?event.clientY:null
+            if(sheetStart.current!==null)event.currentTarget.setPointerCapture(event.pointerId)
+          }}
+          onPointerUp={event=>{
+            const start=sheetStart.current
+            sheetStart.current=null
+            if(start===null||Math.abs(event.clientY-start)<24)return
+            sheetSwiped.current=true
+            setShowInspector(event.clientY<start)
+          }}
+          onPointerCancel={()=>{sheetStart.current=null;sheetSwiped.current=false}}
+          onClick={event=>{
+            if(event.detail===0||!sheetSwiped.current)setShowInspector(open=>!open)
+            sheetSwiped.current=false
+          }}><span>{showInspector?'Hide details':'Show details'}</span><Icon name="chevron" size={16}/></button>
       </aside>
     </main>
 
