@@ -79,10 +79,10 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const location=siteLocation(project)
   const [selection,setSelection]=useState<string|null>(null)
   const selected=project.blocks.find(b=>b.id===selection)
-  useEffect(()=>{if(!selection&&(tool==='move'||tool==='rotate'))setTool('select')},[selection,tool])
   const [drawHouseStoreys,setDrawHouseStoreys]=useState<HouseStoreys>(3)
   const houseHeights=project.houseHeights??defaultHouseHeights
   const [tool,setTool]=useState<Tool>('select')
+  useEffect(()=>{if(!selection&&(tool==='move'||tool==='rotate'))setTool('select')},[selection,tool])
   const [plan,setPlan]=useState(false)
   const [floor,setFloor]=useState(0)
   const [revealedBlock,setRevealedBlock]=useState<string|null>(null)
