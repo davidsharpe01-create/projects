@@ -22,14 +22,14 @@ export function scheduleBlocks(project:Project){
   return project.blocks.map(block=>{
     const stats=blockStats(block,project)
     const layout=apartmentLayout(block,project)
-    const studentLayout=pbsaLayout(block)
+    const studentLayout=pbsaLayout(block,project)
     const byLevel=stats.floorAreas.map((measure,i):Measures=>{
       const plate=layout?.ok?layout.floors[i]:undefined
       const student=studentLayout?.ok?studentLayout.floors[i]:undefined
       return {...measure,
         units:plate?.units.length??(i===0?stats.houses:0),
-        commercial:plate?.uses.filter(use=>use.kind==='commercial').reduce((total,use)=>total+area(use.outline),0)??0,
-        communal:plate?.uses.filter(use=>use.kind==='communal').reduce((total,use)=>total+area(use.outline),0)??student?.clusters.reduce((sum,cluster)=>sum+cluster.kitchen.area,0)??0,
+        commercial:plate?.uses.filter(use=>use.kind==='commercial').reduce((total,use)=>total+area(use.outline),0)??student?.uses.filter(use=>use.kind==='commercial').reduce((total,use)=>total+area(use.outline),0)??0,
+        communal:plate?.uses.filter(use=>use.kind==='communal').reduce((total,use)=>total+area(use.outline),0)??student?.uses.filter(use=>use.kind==='communal').reduce((total,use)=>total+area(use.outline),0)??0,
         core:plate?.coreArea??student?.coreArea??0,corridor:plate?.corridorArea??student?.corridorArea??0,
         beds:student?.counts.beds??0,studios:student?.counts.studios??0,
         clusterBedrooms:student?.counts.clusterBedrooms??0,clusters:student?.counts.clusters??0

@@ -79,3 +79,34 @@ test('PBSA adds cores when shared corridor routes exceed the kit limits',()=>{
     }
   }
 })
+
+
+test('PBSA size and mix settings update room layouts and scheduled beds',()=>{
+  const baseline=pbsaLayout(block,project)
+  const smallerStudios={...project,pbsaSettings:{studioArea:14,bedroomArea:13,studioShare:100}}
+  const studioLayout=pbsaLayout(block,smallerStudios)
+  assert.ok(baseline?.ok&&studioLayout?.ok)
+  assert.equal(studioLayout.counts.clusters,0)
+  assert.ok(studioLayout.counts.studios>baseline.counts.studios)
+  assert.ok(studioLayout.floors[0].studios.every(room=>room.area>=14-1e-7))
+
+  const clusterScheme={...project,pbsaSettings:{studioArea:20,bedroomArea:15,studioShare:0},blocks:[block]}
+  const clusterLayout=pbsaLayout(block,clusterScheme)
+  assert.ok(clusterLayout?.ok)
+  assert.ok(clusterLayout.counts.clusters>0)
+  assert.ok(clusterLayout.floors[0].clusters[0].bedrooms.every(room=>Math.abs(room.area-15)<1e-7))
+  assert.equal(development(clusterScheme).studentBeds,clusterLayout.counts.beds)
+})
+
+test('PBSA ground floor uses leave upper student rooms and report their areas',()=>{
+  const scheme={...project,pbsaSettings:{studioArea:17,bedroomArea:13,studioShare:70,commercial:50,communal:50},blocks:[block]}
+  const layout=pbsaLayout(block,scheme)
+  assert.ok(layout?.ok)
+  assert.equal(layout.floors[0].uses.length,2)
+  assert.equal(layout.floors[0].counts.beds,0)
+  assert.ok(layout.floors[1].counts.beds>0)
+  assert.equal(development(scheme).studentBeds,layout.counts.beds)
+  const partial=pbsaLayout(block,{pbsaSettings:{...scheme.pbsaSettings,commercial:25,communal:25}})
+  assert.ok(partial?.ok)
+  assert.ok(partial.floors[0].counts.beds>0)
+})

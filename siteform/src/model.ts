@@ -1,5 +1,5 @@
 import {apartmentLayout,type ApartmentOptions,type ApartmentSettings} from './apartment.ts'
-import {pbsaLayout} from './pbsa.ts'
+import {pbsaLayout,type PbsaSettings} from './pbsa.ts'
 import {dwellingTypes,ndss,ndssCeiling,type DwellingType} from './ndss.ts'
 export type Point = [number, number]
 export type HouseType = '3B5P' | '3B6P'
@@ -8,7 +8,7 @@ export type StoreyHeights = {ground:number;upper:number}
 export type BlockType = 'house' | 'apartment' | 'office' | 'pbsa'
 export type Block = {id:string; name:string; type:BlockType; line:Point[]; depth:number; floors:number; ground:number; upper:number; level:number; houseType:HouseType; setbacks?:Point[]; apartmentLayout?:ApartmentOptions; pbsaSubdivision?:boolean}
 export const defaultApartmentAreaPerHome=80
-export type Project = {houseHeights?:StoreyHeights;apartmentAreaPerHome?:number; apartmentSettings?:ApartmentSettings; anchor?:{lat:number;lon:number}; boundary:Point[]; blocks:Block[]; targets:Record<HouseType,number>; colours:Record<HouseType,string>}
+export type Project = {houseHeights?:StoreyHeights;apartmentAreaPerHome?:number; apartmentSettings?:ApartmentSettings; pbsaSettings?:PbsaSettings; anchor?:{lat:number;lon:number}; boundary:Point[]; blocks:Block[]; targets:Record<HouseType,number>; colours:Record<HouseType,string>}
 export const defaults = { frontage:4.5, external:0.6, party:0.3, houseFloors:3, houseHeight:3 }
 export const blockTypes:Record<BlockType,{label:string;legend:string;depth:number;ground:number;upper:number;floors:number}>={
   house:{label:'House terrace',legend:'Houses',depth:0,ground:defaults.houseHeight,upper:defaults.houseHeight,floors:defaults.houseFloors},
@@ -270,7 +270,7 @@ export function blockStats(b:Block,p:Project) {
   const outlines=units?units.map(unit=>unit.outline):footprints(b,p.targets)
   const footprint=outlines.reduce((sum,poly)=>sum+area(poly),0)
   const layout=apartmentLayout(b,p)
-  const studentLayout=pbsaLayout(b)
+  const studentLayout=pbsaLayout(b,p)
   const houseNia=units?.reduce((sum,unit)=>sum+unit.nia,0)
   const houseGia=units?.reduce((sum,unit)=>sum+unit.internalArea,0)
   const floorAreas=levels(b).map((_,i)=>{
@@ -357,7 +357,7 @@ export function csv(p:Project) {
   let studios=0,clusterBedrooms=0,clusters=0
   const rows=p.blocks.map(b=>{
     const s=blockStats(b,p)
-    const student=pbsaLayout(b)
+    const student=pbsaLayout(b,p)
     const counts=student?.ok?student.counts:undefined
     studios+=counts?.studios??0
     clusterBedrooms+=counts?.clusterBedrooms??0

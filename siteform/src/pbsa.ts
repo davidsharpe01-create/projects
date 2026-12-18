@@ -1,6 +1,10 @@
-import {area, defaults, endInset, length, levels, type Block, type Point} from './model.ts'
+import {area, defaults, endInset, length, levels, type Block, type Point, type Project} from './model.ts'
 
-const roomTargets = {studio:17, bedroom:13}
+export type PbsaSettings={studioArea:number;bedroomArea:number;studioShare:number;commercial:number;communal:number}
+export const defaultPbsaSettings:PbsaSettings={studioArea:17,bedroomArea:13,studioShare:70,commercial:0,communal:0}
+export const pbsaSettings=(project:Pick<Project,'pbsaSettings'>):PbsaSettings=>({
+  ...defaultPbsaSettings,...project.pbsaSettings
+})
 const grid = 2.6
 const partition = .2
 const corridorWidth = 1.9
@@ -15,25 +19,22 @@ const tolerance = 1e-7
 
 type Room = {outline:Point[]; area:number}
 type Cluster = {bedrooms:Room[]; kitchen:Room}
+type GroundUse = {kind:'commercial'|'communal';outline:Point[]}
 type TravelRoute = {points:Point[]; distance:number; betweenCores:boolean}
 type Counts = {studios:number; clusterBedrooms:number; clusters:number; beds:number}
 export type PbsaFloor = {
-  studios:Room[]; clusters:Cluster[]; counts:Counts; nia:number
+  studios:Room[]; clusters:Cluster[]; uses:GroundUse[]; counts:Counts; nia:number
   corridor:Point[]; cores:Point[][]; coreArea:number; corridorArea:number; travelRoutes:TravelRoute[]; clusterEntrances:Point[][]
 }
 type PbsaResult = {ok:true; floors:PbsaFloor[]; counts:Counts}|{ok:false; reason:string}
-const cached = new WeakMap<Block,PbsaResult>()
 
-export function pbsaLayout(block:Block):PbsaResult|undefined {
+
+export function pbsaLayout(block:Block,project?:Pick<Project,'pbsaSettings'>):PbsaResult|undefined {
   if(block.type!=='pbsa'||!block.pbsaSubdivision)return
-  const existing=cached.get(block)
-  if(existing)return existing
-  const layout=solvePbsa(block)
-  cached.set(block,layout)
-  return layout
+  return solvePbsa(block,pbsaSettings(project??{}))
 }
 
-function solvePbsa(block:Block):PbsaResult {
+function solvePbsa(block:Block,settings:PbsaSettings):PbsaResult {
   const start=block.line[0], end=block.line.at(-1)
   const span=start&&end?length(start,end):0
   if(!start||!end||span<tolerance)return {ok:false,reason:'Draw a straight frontage to subdivide this PBSA block.'}
@@ -55,9 +56,9 @@ function solvePbsa(block:Block):PbsaResult {
   const roomDepth=corridorStart-wall-partition
   if(roomDepth<minimumRoomDepth)return {ok:false,reason:'This PBSA block is too shallow for two rows of rooms and a central corridor.'}
 
-  const studioPitch=Math.max(grid,roomTargets.studio/roomDepth+partition)
-  const bedroomDepth=Math.min(roomDepth,roomTargets.bedroom/(grid-partition))
-  const bedroomPitch=roomTargets.bedroom/bedroomDepth+partition
+  const studioPitch=Math.max(grid,settings.studioArea/roomDepth+partition)
+  const bedroomDepth=Math.min(roomDepth,settings.bedroomArea/(grid-partition))
+  const bedroomPitch=settings.bedroomArea/bedroomDepth+partition
   const clusterBays=(clusterBedroomsPerEnd+livingBays)/2
   const clusterLength=clusterBays*bedroomPitch
   const world=(points:Point[]):Point[]=>points.map(([x,y])=>
@@ -101,7 +102,8 @@ function solvePbsa(block:Block):PbsaResult {
   let inherited:number[]=[]
   for(let floor=spans.length-1;floor>=0;floor--){
     const {a,b}=spans[floor]
-    const options=[[true,true],[true,false],[false,true],[false,false]]
+    const options=settings.studioShare===100?[[false,false]]:
+      [[true,true],[true,false],[false,true],[false,false]]
     for(const [firstCluster,lastCluster] of options){
       const left=a+(firstCluster?clusterLength:0),right=b-(lastCluster?clusterLength:0)
       if(right-left<coreFrontage-tolerance)continue
@@ -135,9 +137,25 @@ function solvePbsa(block:Block):PbsaResult {
 
   const floors:PbsaFloor[]=spans.map(({a,b},floor)=>{
     const {left,right,firstCluster,lastCluster,centres}=storeys[floor]
-    const clusters:Cluster[]=[]
-    if(firstCluster)clusters.push(makeCluster(a,left,true))
-    if(lastCluster)clusters.push(makeCluster(right,b,false))
+    const clusterSegments:{a:number;b:number;atStart:boolean}[]=[]
+    if(firstCluster)clusterSegments.push({a,b:left,atStart:true})
+    if(lastCluster)clusterSegments.push({a:right,b,atStart:false})
+    // A long frontage can take paired clusters at an internal break.
+    const available=b-a-centres.length*coreFrontage
+    const targetBedrooms=available*(100-settings.studioShare)/100/
+      (settings.bedroomArea+partition*bedroomDepth)
+    const desiredClusters=Math.min(Math.floor(targetBedrooms/clusterBedroomsPerEnd),Math.floor(available/clusterLength))
+    const internalPairs=Math.max(0,Math.floor((desiredClusters-clusterSegments.length)/2))
+    const firstCore=centres[0],lastCore=centres.at(-1)!
+    const internalStart=firstCore+halfCore,internalEnd=lastCore-halfCore
+    const pairSpan=2*clusterLength
+    for(let index=0;index<internalPairs;index++){
+      const pairStart=internalStart+(internalEnd-internalStart-pairSpan)*(index+1)/(internalPairs+1)
+      if(pairStart<internalStart||pairStart+pairSpan>internalEnd)break
+      clusterSegments.push({a:pairStart,b:pairStart+clusterLength,atStart:false},
+        {a:pairStart+clusterLength,b:pairStart+pairSpan,atStart:true})
+    }
+    const clusters=clusterSegments.map(segment=>makeCluster(segment.a,segment.b,segment.atStart))
     const cores=centres.map(x=>bay(x-halfCore,x+halfCore,0))
     const placeStudios=(from:number,to:number,side:number):Room[]=>{
       const count=Math.max(0,Math.floor((to-from+tolerance)/studioPitch))
@@ -148,8 +166,14 @@ function solvePbsa(block:Block):PbsaResult {
     }
     const gaps=centres.flatMap((x,i)=>i===0?[left,x-halfCore]:[centres[i-1]+halfCore,x-halfCore])
     gaps.push(centres.at(-1)!+halfCore,right)
-    const studios=placeStudios(left,right,1)
-    for(let i=0;i<gaps.length;i+=2)studios.push(...placeStudios(gaps[i],gaps[i+1],0))
+    const studioGaps=(from:number,to:number)=>clusterSegments.reduce<[number,number][]>(
+      (remaining,cluster)=>remaining.flatMap(([start,end])=>
+        cluster.b<=start||cluster.a>=end?[[start,end]]:
+          [[start,Math.min(end,cluster.a)],[Math.max(start,cluster.b),end]].filter(([a,b])=>b>a)),
+      [[from,to]])
+    const studios=studioGaps(left,right).flatMap(([start,end])=>placeStudios(start,end,1))
+    for(let i=0;i<gaps.length;i+=2)
+      studios.push(...studioGaps(gaps[i],gaps[i+1]).flatMap(([start,end])=>placeStudios(start,end,0)))
     const route=(x:number,y:number,betweenCores=false):TravelRoute=>({
       points:world([[x,block.depth/2],[y,block.depth/2]]),distance:Math.abs(y-x),betweenCores
     })
@@ -172,19 +196,35 @@ function solvePbsa(block:Block):PbsaResult {
       ...corridorEdge(corridorStart,clusterCorridorStart),
       [b,corridorEnd],[a,corridorEnd]
     ])
-    const clusterEntrances=[...(firstCluster?[left]:[]),...(lastCluster?[right]:[])]
-      .map(x=>world([[x,corridorStart],[x,corridorEnd]]))
-    const clusterBedrooms=clusters.length*clusterBedroomsPerEnd
+    const clusterEntrances=clusterSegments.map(({a,b,atStart})=>world([
+      [atStart?b:a,corridorStart],[atStart?b:a,corridorEnd]
+    ]))
+    const occupiedShare=floor===0?Math.min(100,settings.commercial+settings.communal):0
+    const groundEnd=a+(b-a)*occupiedShare/100
+    const commercialEnd=a+(b-a)*settings.commercial/100
+    const uses:GroundUse[]=[]
+    if(floor===0&&settings.commercial>0)
+      uses.push({kind:'commercial',outline:rectangle(a,commercialEnd,wall,block.depth-wall)})
+    if(floor===0&&settings.communal>0)
+      uses.push({kind:'communal',outline:rectangle(commercialEnd,groundEnd,wall,block.depth-wall)})
+    const rooms=studios.filter(room=>floor>0||room.outline.every(point=>
+      (point[0]-start[0])*along[0]+(point[1]-start[1])*along[1]>=groundEnd-tolerance))
+    const completeClusters=clusters.filter(cluster=>floor>0||[
+      cluster.kitchen,...cluster.bedrooms
+    ].every(room=>room.outline.every(point=>
+      (point[0]-start[0])*along[0]+(point[1]-start[1])*along[1]>=groundEnd-tolerance)))
+    const clusterBedrooms=completeClusters.length*clusterBedroomsPerEnd
     return {
-      studios,clusters,corridor,cores:cores.map(core=>core.outline),coreArea:cores.reduce((sum,core)=>sum+core.area,0),corridorArea:area(corridor),travelRoutes,clusterEntrances,
-      counts:{studios:studios.length,clusterBedrooms,clusters:clusters.length,beds:studios.length+clusterBedrooms},
-      nia:studios.reduce((sum,room)=>sum+room.area,0)+clusters.reduce((sum,cluster)=>
+      studios:rooms,clusters:completeClusters,uses,
+      corridor,cores:cores.map(core=>core.outline),coreArea:cores.reduce((sum,core)=>sum+core.area,0),corridorArea:area(corridor),travelRoutes,clusterEntrances,
+      counts:{studios:rooms.length,clusterBedrooms,clusters:completeClusters.length,beds:rooms.length+clusterBedrooms},
+      nia:rooms.reduce((sum,room)=>sum+room.area,0)+completeClusters.reduce((sum,cluster)=>
         sum+cluster.kitchen.area+cluster.bedrooms.reduce((net,room)=>net+room.area,0),0)
     }
   })
-  const counts=floors.reduce((total,{counts})=>({
-    studios:total.studios+counts.studios,clusterBedrooms:total.clusterBedrooms+counts.clusterBedrooms,
-    clusters:total.clusters+counts.clusters,beds:total.beds+counts.beds
+  const counts=floors.reduce((total,floor)=>({
+    studios:total.studios+floor.counts.studios,clusterBedrooms:total.clusterBedrooms+floor.counts.clusterBedrooms,
+    clusters:total.clusters+floor.counts.clusters,beds:total.beds+floor.counts.beds
   }),{studios:0,clusterBedrooms:0,clusters:0,beds:0})
   return {ok:true,floors,counts}
 }

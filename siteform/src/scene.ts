@@ -177,6 +177,8 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
               ctx.setLineDash([3,3])
               layout.clusterEntrances.forEach(entrance=>world(entrance,undefined,'#856836',1.2,false,z))
               ctx.setLineDash([])
+              layout.uses.forEach(use=>detail(use.kind==='commercial'?'Commercial':'Communal',
+                use.outline,use.kind==='commercial'?'#dec4a2':'#c8c5ad','#8c8173',.7))
               layout.studios.forEach(room=>detail('Studio',room.outline,'#8bc4df','#426a7e',.7))
               layout.clusters.forEach(cluster=>{
                 cluster.bedrooms.forEach(room=>detail('Cluster bedroom',room.outline,'#bfb3df','#695482',.7))
@@ -254,7 +256,7 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
   project.blocks.forEach(b=>{
     if(plan && floor>=floors(b))return
     const polys=footprints(b,project.targets),z=plan?0:height(b,project.houseHeights)+b.level
-    const layout=scene.skipLayouts?undefined:b.type==='pbsa'?pbsaLayout(b):apartmentLayout(b,project)
+    const layout=scene.skipLayouts?undefined:b.type==='pbsa'?pbsaLayout(b,project):apartmentLayout(b,project)
     const validLayout=layout?.ok?layout:undefined
     const detailed=layers.floorplates||b.id===selected&&scene.showFloorplates
     const stack=!plan&&detailed

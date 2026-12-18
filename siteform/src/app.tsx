@@ -10,8 +10,8 @@ import {defaultAddress,isDefaultAddress,siteLocation} from './project'
 import {SiteWorkspace,saveSite,type Site} from './sites'
 import {ProjectViews,SchedulePage} from './schedule'
 import {apartmentLayout,apartmentSettings,areaTarget,defaultApartmentOptions,type ApartmentOptions} from './apartment'
-import {pbsaLayout} from './pbsa'
-import {defaultMix,dwellingTypes,ndss,ndssVersion,type DwellingType} from './ndss'
+import {pbsaLayout,pbsaSettings} from './pbsa'
+import {defaultMix,dwellingTypes,ndss,type DwellingType} from './ndss'
 import './style.css'
 
 type Tool=BlockType|'select'|'boundary'|'move'|'rotate'|'measure'|'vertices'|'ghost'|'show'
@@ -203,7 +203,8 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const settings=apartmentSettings(project)
   const targetMix=balanceMix(settings.mix)
   const selectedLayout=selected?apartmentLayout(selected,project):undefined
-  const selectedPbsa=selected?pbsaLayout(selected):undefined
+  const studentSettings=pbsaSettings(project)
+  const selectedPbsa=selected?pbsaLayout(selected,project):undefined
   const unitType=selected?.type==='house'||selected?.type==='apartment'||selected?.type==='pbsa'?selected.type:overviewUnitType
   const selectedUnits=selectedLayout?.ok?selectedLayout.floors.flatMap(f=>f.units):[]
   const summary=useMemo(()=>selected?development({...project,blocks:[selected]}):totals,[selected,project,totals])
@@ -252,7 +253,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   },[showSchedule,activeHandle,showFloorplates,camera,plan,floor,selectedFloor,project,preview,selection,draft,pointer,guide,size,layers,opacity,tool,contextStatus,aerial,ghosted])
   function commit(next:Project,trimUpper=false){
     for(const block of next.blocks){
-      const studentLayout=pbsaLayout(block)
+      const studentLayout=pbsaLayout(block,next)
       if(studentLayout&&!studentLayout.ok){
         setNotice(block.name+' · '+studentLayout.reason)
         return false
@@ -962,7 +963,9 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
                 </div>
                 {selectedPbsa?.ok&&<p className="summary-note">{format(selectedPbsa.counts.studios)} studios · {format(selectedPbsa.counts.clusterBedrooms)} cluster bedrooms in {format(selectedPbsa.counts.clusters)} clusters</p>}
               </>:<button type="button" className="primary" onClick={()=>{
-                if(updateBlock({...selected,pbsaSubdivision:true})&&!plan)setRevealedBlock(selected.id)
+                const next=project.pbsaSettings??{...studentSettings,commercial:50,communal:50}
+                if(commit({...project,pbsaSettings:next,blocks:project.blocks.map(block=>block.id===selected.id?{...block,pbsaSubdivision:true}:block)})&&!plan)
+                  setRevealedBlock(selected.id)
               }}>Subdivide PBSA</button>}
             </div>}
             {selected.type==='apartment'&&<div className="subdivision">
@@ -997,10 +1000,20 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
           </div>}
           {unitType==='pbsa'?<section className="properties dwelling-settings" aria-labelledby="pbsa-types">
             <h3 id="pbsa-types">PBSA types</h3>
-            <table className="mix-table"><thead><tr><th>Type</th><th>Default area</th><th>In block</th></tr></thead>
+            <div className="property-grid">
+              <NumberField label="Ground floor commercial" value={studentSettings.commercial} min={0} max={100-studentSettings.communal} unit="%" update={commercial=>
+                commit({...project,pbsaSettings:{...studentSettings,commercial}})}/>
+              <NumberField label="Ground floor communal" value={studentSettings.communal} min={0} max={100-studentSettings.commercial} unit="%" update={communal=>
+                commit({...project,pbsaSettings:{...studentSettings,communal}})}/>
+            </div>
+            <NumberField label="Target studios" value={studentSettings.studioShare} min={0} max={100} unit="%" update={studioShare=>
+              commit({...project,pbsaSettings:{...studentSettings,studioShare}})}/>
+            <table className="mix-table"><thead><tr><th>Type</th><th>Target area</th><th>In block</th></tr></thead>
               <tbody>
-                <tr><th scope="row"><span className="unit-colour studio-colour"/>Studio</th><td>17 m²</td><td>{selectedPbsa?.ok?format(selectedPbsa.counts.studios):'—'}</td></tr>
-                <tr><th scope="row"><span className="unit-colour cluster-colour"/>Cluster bedroom</th><td>13 m²</td><td>{selectedPbsa?.ok?format(selectedPbsa.counts.clusterBedrooms):'—'}</td></tr>
+                <tr><th scope="row"><span className="unit-colour studio-colour"/>Studio</th><td><NumberField label="Studio target area" value={studentSettings.studioArea} min={12} max={35} step={.1} unit="m²" update={studioArea=>
+                  commit({...project,pbsaSettings:{...studentSettings,studioArea}})}/></td><td>{selectedPbsa?.ok?format(selectedPbsa.counts.studios):'—'}</td></tr>
+                <tr><th scope="row"><span className="unit-colour cluster-colour"/>Cluster bedroom</th><td><NumberField label="Cluster bedroom target area" value={studentSettings.bedroomArea} min={10} max={25} step={.1} unit="m²" update={bedroomArea=>
+                  commit({...project,pbsaSettings:{...studentSettings,bedroomArea}})}/></td><td>{selectedPbsa?.ok?format(selectedPbsa.counts.clusterBedrooms):'—'}</td></tr>
                 <tr><th scope="row"><span className="unit-colour living-colour"/>Cluster living / kitchen</th><td>2 bays</td><td>{selectedPbsa?.ok?format(selectedPbsa.counts.clusters):'—'}</td></tr>
               </tbody>
             </table>
@@ -1030,9 +1043,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
                     commit({...project,apartmentSettings:{...settings,targets:{...settings.targets,[type]:value}}})}/>}
                 </td></tr>)}</tbody>
             </table>
-            <p className="summary-note">Changing a target share redistributes the other shares to total 100%. Apply the target mix to update existing subdivisions.</p>
             <button type="button" className="secondary" disabled={!totals.generatedApartments} onClick={()=>commit({...project,blocks:project.blocks.map(b=>b.apartmentLayout?{...b,apartmentLayout:{...b.apartmentLayout,mix:{...targetMix}}}:b)})}>Apply target mix to all subdivisions</button>
-            <p className="summary-note">{ndssVersion}. Area and route checks are indicative. Room dimensions and storage are pending.</p>
           </section>:<section className="properties dwelling-settings" aria-labelledby="house-types">
             <h3 id="house-types">House types</h3>
             <div className="property-grid">
