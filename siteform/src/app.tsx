@@ -979,7 +979,18 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
             </div>
           </div>
         </Panel>}
-        <Panel title="Dwelling types" icon="settings" open={dwellingTypesOpen} onToggle={()=>setDwellingTypesOpen(open=>!open)}>
+        <Panel title="Unit types" icon="settings" open={dwellingTypesOpen} onToggle={()=>setDwellingTypesOpen(open=>!open)}>
+          {selected?.type==='pbsa'?<section className="properties dwelling-settings" aria-labelledby="pbsa-types">
+            <h3 id="pbsa-types">PBSA types</h3>
+            <table className="mix-table"><thead><tr><th>Type</th><th>Default area</th><th>In block</th></tr></thead>
+              <tbody>
+                <tr><th scope="row"><span className="unit-colour studio-colour"/>Studio</th><td>17 m²</td><td>{selectedPbsa?.ok?format(selectedPbsa.counts.studios):'—'}</td></tr>
+                <tr><th scope="row"><span className="unit-colour cluster-colour"/>Cluster bedroom</th><td>13 m²</td><td>{selectedPbsa?.ok?format(selectedPbsa.counts.clusterBedrooms):'—'}</td></tr>
+                <tr><th scope="row"><span className="unit-colour living-colour"/>Cluster living / kitchen</th><td>2 bays</td><td>{selectedPbsa?.ok?format(selectedPbsa.counts.clusters):'—'}</td></tr>
+              </tbody>
+            </table>
+            <p className="summary-note">Six bedrooms per cluster. Rooms line both sides of the corridor.</p>
+          </section>:<>
           <section className="properties dwelling-settings" aria-labelledby="apartment-types">
             <div className="mix-heading"><h3 id="apartment-types">Apartment types</h3><span aria-live="polite">Target mix total <strong>{format(dwellingTypes.reduce((sum,type)=>sum+targetMix[type],0))}%</strong></span></div>
             <div className="property-grid">
@@ -1027,6 +1038,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
             </table>
             <p className="summary-note">Three-storey area targets are shared with apartments. Two-storey terraces use their own NDSS area minimums.</p>
           </section>
+          </>}
         </Panel>
         </div>
         <button type="button" className="inspector-toggle" aria-expanded={showInspector} aria-controls="inspector-details"
