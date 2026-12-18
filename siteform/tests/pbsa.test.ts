@@ -17,10 +17,13 @@ test('PBSA puts six-bedroom clusters and kitchens at both ends of a double-loade
     assert.ok(floor.studios.every(room=>room.area>=17-1e-7))
     for(const cluster of floor.clusters){
       assert.equal(cluster.bedrooms.length,6)
+      const [front,right,rear]=cluster.kitchen.outline
+      assert.ok(front[1]>block.depth/2&&rear[1]<=block.depth-.6+1e-7)
+      assert.ok(Math.abs(right[0]-front[0]-5)<1e-7)
       assert.ok(cluster.bedrooms.every(room=>Math.abs(room.area-13)<1e-7))
     }
     assert.equal(floor.clusters[0].kitchen.outline[0][0],.6)
-    assert.equal(floor.clusters[1].kitchen.outline[1][0],59.4)
+    assert.ok(Math.abs(floor.clusters[1].kitchen.outline[1][0]-59.4)<1e-7)
     assert.equal(floor.counts.beds,floor.studios.length+12)
   }
   const scheme={...project,blocks:[block]}
@@ -37,7 +40,9 @@ test('PBSA adapts to rotated setbacks and keeps its core aligned through the sta
   const outline=footprints(stepped,project.targets)[0]
   assert.ok(layout.floors[0].counts.beds>layout.floors[3].counts.beds)
   for(const [i,floor] of layout.floors.entries()){
-    assert.deepEqual(floor.cores,layout.floors[0].cores)
+    const lower=layout.floors[i-1]
+    if(lower)for(const core of floor.cores)assert.ok(lower.cores.some(candidate=>
+      candidate.every(([x,y],j)=>Math.abs(x-core[j][0])+Math.abs(y-core[j][1])<1e-7)))
     const plate=floorOutline(stepped,outline,i)
     assert.ok(floor.nia+floor.coreArea+floor.corridorArea<=area(plate))
     for(const room of [...floor.studios,...floor.clusters.flatMap(cluster=>[cluster.kitchen,...cluster.bedrooms])]){
@@ -60,4 +65,17 @@ test('PBSA falls back to studios on short floors and reports unsuitable footprin
   assert.equal(pbsaLayout({...block,depth:8})?.ok,false)
   assert.equal(pbsaLayout({...block,line:[[0,0],[20,0],[20,40]]})?.ok,false)
   assert.equal(pbsaLayout({...block,pbsaSubdivision:undefined}),undefined)
+})
+
+
+test('PBSA adds cores when shared corridor routes exceed the kit limits',()=>{
+  for(const [span,cores] of [[18,1],[60,2],[200,4]]){
+    const layout=pbsaLayout({...block,line:[[0,0],[span,0]]})
+    assert.ok(layout?.ok)
+    for(const floor of layout.floors){
+      assert.equal(floor.cores.length,cores)
+      for(const route of floor.travelRoutes)
+        assert.ok(route.distance<=(route.betweenCores?35:9)+1e-7)
+    }
+  }
 })

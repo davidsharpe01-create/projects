@@ -4,17 +4,22 @@ const roomTargets = {studio:17, bedroom:13}
 const grid = 2.6
 const partition = .2
 const corridorWidth = 1.9
-const roomsPerSide = 3
+const clusterBedroomsPerEnd = 6
+const livingBays = 2
+// PBSA kit, Fire Principles – Building (page 11).
+const deadEndLimit = 9
+const twoDirectionLimit = 35
 const minimumRoomDepth = 4.5
 const coreFrontage = 5.5
 const tolerance = 1e-7
 
 type Room = {outline:Point[]; area:number}
 type Cluster = {bedrooms:Room[]; kitchen:Room}
+type TravelRoute = {points:Point[]; distance:number; betweenCores:boolean}
 type Counts = {studios:number; clusterBedrooms:number; clusters:number; beds:number}
 export type PbsaFloor = {
   studios:Room[]; clusters:Cluster[]; counts:Counts; nia:number
-  corridor:Point[]; cores:Point[][]; coreArea:number; corridorArea:number
+  corridor:Point[]; cores:Point[][]; coreArea:number; corridorArea:number; travelRoutes:TravelRoute[]; clusterEntrances:Point[][]
 }
 type PbsaResult = {ok:true; floors:PbsaFloor[]; counts:Counts}|{ok:false; reason:string}
 const cached = new WeakMap<Block,PbsaResult>()
@@ -53,8 +58,8 @@ function solvePbsa(block:Block):PbsaResult {
   const studioPitch=Math.max(grid,roomTargets.studio/roomDepth+partition)
   const bedroomDepth=Math.min(roomDepth,roomTargets.bedroom/(grid-partition))
   const bedroomPitch=roomTargets.bedroom/bedroomDepth+partition
-  // Leave a full planning bay for a shared kitchen across the end façade.
-  const clusterLength=roomsPerSide*bedroomPitch+grid
+  const clusterBays=(clusterBedroomsPerEnd+livingBays)/2
+  const clusterLength=clusterBays*bedroomPitch
   const world=(points:Point[]):Point[]=>points.map(([x,y])=>
     [start[0]+x*along[0]+y*across[0],start[1]+x*along[1]+y*across[1]])
   const rectangle=(a:number,b:number,front:number,rear:number)=>world([[a,front],[b,front],[b,rear],[a,rear]])
@@ -65,14 +70,18 @@ function solvePbsa(block:Block):PbsaResult {
     return {outline,area:area(outline)}
   }
   const makeCluster=(a:number,b:number,atStart:boolean):Cluster=>{
-    const kitchenOutline=atStart?rectangle(a,a+grid-partition,wall,block.depth-wall)
-      :rectangle(b-grid+partition,b,wall,block.depth-wall)
-    const bedroomStart=atStart?a+grid:a
-    const bedrooms=[0,1].flatMap(side=>Array.from({length:roomsPerSide},(_,i)=>{
-      const x=bedroomStart+i*bedroomPitch
-      return bay(x,x+bedroomPitch-partition,side,bedroomDepth)
-    }))
-    return {bedrooms,kitchen:{outline:kitchenOutline,area:area(kitchenOutline)}}
+    const livingStart=atStart?a:b-livingBays*bedroomPitch
+    const kitchen=atStart?bay(livingStart,livingStart+livingBays*bedroomPitch-partition,1)
+      :bay(livingStart+partition,b,1)
+    const bedrooms=[0,1].flatMap(side=>{
+      const bays=side===0?clusterBays:clusterBays-livingBays
+      const from=side===1&&atStart?a+livingBays*bedroomPitch:a
+      return Array.from({length:bays},(_,i)=>{
+        const x=from+i*bedroomPitch
+        return bay(x,x+bedroomPitch-partition,side,bedroomDepth)
+      })
+    })
+    return {bedrooms,kitchen}
   }
 
   const spans=levels(block).map((_,floor)=>{
@@ -85,66 +94,89 @@ function solvePbsa(block:Block):PbsaResult {
     return {ok:false,reason:label+' is too short for a PBSA core and rooms.'}
   }
 
-  // Pick one core position for the stack. Each candidate is where a full
-  // cluster starts to fit, or the midpoint of the tightest permitted interval.
+  // Work down the stack so a stair introduced above continues to ground.
+  // End clusters have their own access off the shared corridor.
   const halfCore=coreFrontage/2
-  const firstCentre=Math.max(...spans.map(({a})=>a+halfCore))
-  const lastCentre=Math.min(...spans.map(({b})=>b-halfCore))
-  if(firstCentre>lastCentre+tolerance)return {ok:false,reason:'The setbacks do not leave space for a continuous PBSA core.'}
-  const middle=(firstCentre+lastCentre)/2
-  const candidates=[middle,...spans.flatMap(({a,b})=>
-    [a+halfCore+clusterLength,b-halfCore-clusterLength])]
-  const clusterEnds=({a,b}:{a:number;b:number},centre:number)=>[
-    centre-halfCore-a+tolerance>=clusterLength,
-    b-centre-halfCore+tolerance>=clusterLength
-  ]
-  let centre=middle,best=-1
-  for(const point of candidates){
-    if(point<firstCentre-tolerance||point>lastCentre+tolerance)continue
-    const count=spans.flatMap(limits=>clusterEnds(limits,point)).filter(Boolean).length
-    if(count>best||count===best&&Math.abs(point-middle)<Math.abs(centre-middle)){
-      centre=point
-      best=count
+  const storeys:{left:number; right:number; firstCluster:boolean; lastCluster:boolean; centres:number[]}[]=[]
+  let inherited:number[]=[]
+  for(let floor=spans.length-1;floor>=0;floor--){
+    const {a,b}=spans[floor]
+    const options=[[true,true],[true,false],[false,true],[false,false]]
+    for(const [firstCluster,lastCluster] of options){
+      const left=a+(firstCluster?clusterLength:0),right=b-(lastCluster?clusterLength:0)
+      if(right-left<coreFrontage-tolerance)continue
+      if(inherited.some(x=>x-halfCore<left-tolerance||x+halfCore>right+tolerance))continue
+      const centres=[...inherited]
+      if(!centres.length){
+        if(right-left<=2*deadEndLimit)centres.push((left+right)/2)
+        else centres.push(left+deadEndLimit,right-deadEndLimit)
+        // Short double-core spans can bring the two stair footprints together.
+        if(centres.length===2&&centres[1]-centres[0]<coreFrontage){
+          centres[0]=(left+right-coreFrontage)/2
+          centres[1]=centres[0]+coreFrontage
+        }
+      }
+      if(centres[0]-left>deadEndLimit+tolerance)
+        centres.unshift(Math.min(left+deadEndLimit,centres[0]-coreFrontage))
+      if(right-centres.at(-1)!>deadEndLimit+tolerance)
+        centres.push(Math.max(right-deadEndLimit,centres.at(-1)!+coreFrontage))
+      const filled=centres.flatMap((x,i)=>{
+        if(i===0)return [x]
+        const previous=centres[i-1],gap=x-previous
+        const sections=Math.ceil(gap/(2*twoDirectionLimit))
+        return Array.from({length:sections},(_,j)=>previous+gap*(j+1)/sections)
+      })
+      storeys[floor]={left,right,firstCluster,lastCluster,centres:filled}
+      inherited=filled
+      break
     }
+    if(!storeys[floor])return {ok:false,reason:'The setbacks do not leave space for continuous PBSA cores.'}
   }
 
-  const floors:PbsaFloor[]=spans.map(({a,b})=>{
-    const [firstCluster,lastCluster]=clusterEnds({a,b},centre)
-    const left=a+(firstCluster?clusterLength:0),right=b-(lastCluster?clusterLength:0)
+  const floors:PbsaFloor[]=spans.map(({a,b},floor)=>{
+    const {left,right,firstCluster,lastCluster,centres}=storeys[floor]
     const clusters:Cluster[]=[]
     if(firstCluster)clusters.push(makeCluster(a,left,true))
     if(lastCluster)clusters.push(makeCluster(right,b,false))
-
-    const coreStart=centre-halfCore,coreEnd=centre+halfCore
-    const core=bay(coreStart,coreEnd,0)
-    const placeStudios=(from:number,to:number,side:number,alignEnd=false):Room[]=>{
+    const cores=centres.map(x=>bay(x-halfCore,x+halfCore,0))
+    const placeStudios=(from:number,to:number,side:number):Room[]=>{
       const count=Math.max(0,Math.floor((to-from+tolerance)/studioPitch))
-      const first=alignEnd?to-count*studioPitch:from
       return Array.from({length:count},(_,index)=>{
-        const x=first+index*studioPitch
+        const x=from+index*studioPitch
         return bay(x,x+studioPitch-partition,side)
       })
     }
-    const studios=[
-      ...placeStudios(left,coreStart,0),
-      ...placeStudios(coreEnd,right,0,true),
-      ...placeStudios(left,right,1)
-    ]
-    const corridorEdge=(middleY:number,clusterY:number):Point[]=>{
-      const edge:Point[]=[[left,middleY],[right,middleY]]
-      if(Math.abs(clusterY-middleY)<tolerance)return [[a+(firstCluster?grid:0),middleY],[b-(lastCluster?grid:0),middleY]]
-      if(firstCluster)edge.unshift([a+grid,clusterY],[left,clusterY])
-      if(lastCluster)edge.push([right,clusterY],[b-grid,clusterY])
-      return edge
+    const gaps=centres.flatMap((x,i)=>i===0?[left,x-halfCore]:[centres[i-1]+halfCore,x-halfCore])
+    gaps.push(centres.at(-1)!+halfCore,right)
+    const studios=placeStudios(left,right,1)
+    for(let i=0;i<gaps.length;i+=2)studios.push(...placeStudios(gaps[i],gaps[i+1],0))
+    const route=(x:number,y:number,betweenCores=false):TravelRoute=>({
+      points:world([[x,block.depth/2],[y,block.depth/2]]),distance:Math.abs(y-x),betweenCores
+    })
+    const travelRoutes=[route(left,centres[0]),route(centres.at(-1)!,right)]
+    for(let i=1;i<centres.length;i++){
+      const middle=(centres[i-1]+centres[i])/2
+      travelRoutes.push(route(centres[i-1],middle,true),route(middle,centres[i],true))
     }
     const clusterCorridorStart=wall+bedroomDepth+partition
+    const corridorEdge=(middleY:number,clusterY:number):Point[]=>{
+      if(Math.abs(clusterY-middleY)<tolerance)return [[a,middleY],[b,middleY]]
+      const edge:Point[]=[[left,middleY],[right,middleY]]
+      if(firstCluster)edge.unshift([a,clusterY],[left,clusterY])
+      else edge[0]=[a,middleY]
+      if(lastCluster)edge.push([right,clusterY],[b,clusterY])
+      else edge[edge.length-1]=[b,middleY]
+      return edge
+    }
     const corridor=world([
       ...corridorEdge(corridorStart,clusterCorridorStart),
-      ...corridorEdge(corridorEnd,block.depth-clusterCorridorStart).reverse()
+      [b,corridorEnd],[a,corridorEnd]
     ])
-    const clusterBedrooms=clusters.length*roomsPerSide*2
+    const clusterEntrances=[...(firstCluster?[left]:[]),...(lastCluster?[right]:[])]
+      .map(x=>world([[x,corridorStart],[x,corridorEnd]]))
+    const clusterBedrooms=clusters.length*clusterBedroomsPerEnd
     return {
-      studios,clusters,corridor,cores:[core.outline],coreArea:core.area,corridorArea:area(corridor),
+      studios,clusters,corridor,cores:cores.map(core=>core.outline),coreArea:cores.reduce((sum,core)=>sum+core.area,0),corridorArea:area(corridor),travelRoutes,clusterEntrances,
       counts:{studios:studios.length,clusterBedrooms,clusters:clusters.length,beds:studios.length+clusterBedrooms},
       nia:studios.reduce((sum,room)=>sum+room.area,0)+clusters.reduce((sum,cluster)=>
         sum+cluster.kitchen.area+cluster.bedrooms.reduce((net,room)=>net+room.area,0),0)

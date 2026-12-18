@@ -174,10 +174,13 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
             detail('Corridor',layout.corridor,'#e7e4dd','#a9a298',.7)
             layout.cores.forEach(core=>detail('Core',core,coreFill,'#727678',.8))
             if('studios' in layout){
+              ctx.setLineDash([3,3])
+              layout.clusterEntrances.forEach(entrance=>world(entrance,undefined,'#856836',1.2,false,z))
+              ctx.setLineDash([])
               layout.studios.forEach(room=>detail('Studio',room.outline,'#8bc4df','#426a7e',.7))
               layout.clusters.forEach(cluster=>{
                 cluster.bedrooms.forEach(room=>detail('Cluster bedroom',room.outline,'#bfb3df','#695482',.7))
-                detail('Cluster kitchen',cluster.kitchen.outline,'#ebc589','#856836',.8)
+                detail('Cluster living / kitchen',cluster.kitchen.outline,'#ebc589','#856836',.8)
               })
             }else{
               layout.uses.forEach(use=>detail(use.kind==='commercial'?'Commercial':'Communal',use.outline,
@@ -186,9 +189,10 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
                 project.apartmentSettings?.colours?.[unit.type]??ndss[unit.type].colour,'#66615b',.65))
             }
           }
-          if('travelRoutes' in layout&&layers.travel&&showTravel&&id===selected){
+          if(layers.travel&&showTravel&&id===selected){
             const red='#a52d28'
             const annotations=layout.travelRoutes.flatMap(route=>{
+              if(route.distance<=1e-7)return []
               const portions=exposedRoute(route.points,setbackEdges)
               if(!portions.length)return []
               let longest=0,anchor:Point=xy(portions[0][0],z)
