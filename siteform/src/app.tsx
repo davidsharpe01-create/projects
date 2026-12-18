@@ -73,6 +73,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const [overviewUnitType,setOverviewUnitType]=useState<'house'|'apartment'|'pbsa'>('apartment')
   const [addingVertex,setAddingVertex]=useState(false)
   const [toolsOpen,setToolsOpen]=useState(false)
+  const [blockMenuOpen,setBlockMenuOpen]=useState(false)
   const toolbarRef=useRef<HTMLDivElement>(null)
   const sheetStart=useRef<number|null>(null)
   const sheetSwiped=useRef(false)
@@ -80,6 +81,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const location=siteLocation(project)
   const [selection,setSelection]=useState<string|null>(null)
   const selected=project.blocks.find(b=>b.id===selection)
+  useEffect(()=>setBlockMenuOpen(false),[selection])
   const [drawHouseStoreys,setDrawHouseStoreys]=useState<HouseStoreys>(3)
   const houseHeights=project.houseHeights??defaultHouseHeights
   const [tool,setTool]=useState<Tool>('select')
@@ -870,7 +872,26 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
       </section>
       <aside className={'sidebar'+(showInspector?' inspector-expanded':'')} aria-label="Project inspector">
         <div className="overview">
-          <div className="heading"><div className="overview-title"><h1>{selected?.name??'Overview'}</h1>{selected&&<p className="block-typology">{blockTypes[selected.type].label}{selectedLayout?.ok&&selectedLayout.hrb?' (HRB)':''}</p>}</div>{selected&&<button type="button" className="secondary" onClick={()=>{choose('select');revealBlock(null);setEditFloor(0)}}>Clear selection</button>}
+          <div className="heading"><div className="overview-title"><h1>{selected?.name??'Overview'}</h1>{selected&&<p className="block-typology">{blockTypes[selected.type].label}{selectedLayout?.ok&&selectedLayout.hrb?' (HRB)':''}</p>}</div>{selected&&<div className="block-selection-actions">
+            <button type="button" className="secondary" onClick={()=>{choose('select');revealBlock(null);setEditFloor(0)}}>Clear selection</button>
+            <div className="block-action-anchor">
+              <button type="button" className="block-action-trigger secondary" aria-expanded={blockMenuOpen}
+                aria-label="Block actions" onClick={()=>setBlockMenuOpen(open=>!open)}><Icon name="settings" size={16}/><span>Actions</span></button>
+              {blockMenuOpen&&<div className="block-action-menu" role="group" aria-label="Block actions">
+                <button type="button" onClick={()=>{
+                  setBlockMenuOpen(false)
+                  cancelPickedHandle()
+                  choose('select')
+                  setFloor(0)
+                  setEditFloor(0)
+                  setShowInspector(false)
+                  setAddingVertex(true)
+                }}><Icon name="plus" size={15}/>Add vertex</button>
+                <button type="button" onClick={()=>{setBlockMenuOpen(false);duplicate(selected)}}><Icon name="copy" size={15}/>Duplicate</button>
+                <button type="button" onClick={()=>{setBlockMenuOpen(false);remove()}}><Icon name="trash" size={15}/>Delete</button>
+              </div>}
+            </div>
+          </div>}
 
           </div>
           <div className="summary-grid" aria-live="polite">
@@ -966,19 +987,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
                 <button type="button" className="secondary" onClick={()=>updateLayout(selected,{mix:{...targetMix}})}>Apply target mix to this block</button>
               </>:<button type="button" className="primary" onClick={()=>subdivide(selected)}>Subdivide into apartments</button>}
             </div>}
-            <div className="property-actions">
-              <button type="button" className="secondary" onClick={()=>{
-                cancelPickedHandle()
-                choose('select')
-                setFloor(0)
-                setEditFloor(0)
-                setShowInspector(false)
-                setAddingVertex(true)
-              }}>Add vertex</button>
-              {tool==='select'&&<span className="vertex-hint">{selectedFloor?'Drag either end to adjust this floor':selected.type!=='house'&&selected.floors>1?'Drag ground handles or click an upper floor for setbacks':'Drag frontage handles to edit'}</span>}
-              <Button icon="copy" kind="square" title="Duplicate block" onClick={()=>duplicate(selected)}/>
-              <Button icon="trash" kind="square" title="Delete block" onClick={remove}/>
-            </div>
+            {tool==='select'&&<p className="vertex-hint">{selectedFloor?'Drag either end to adjust this floor':selected.type!=='house'&&selected.floors>1?'Drag ground handles or click an upper floor for setbacks':'Drag frontage handles to edit'}</p>}
           </div>
         </Panel>}
         <Panel title="Unit types" icon="settings" open={dwellingTypesOpen} onToggle={()=>setDwellingTypesOpen(open=>!open)}>

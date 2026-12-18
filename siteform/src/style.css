@@ -520,3 +520,19 @@ body:has(.sites-overview) { background: #f6f5f1; }
 .unit-type-picker { display: flex; gap: 5px; padding: 10px; }
 .unit-type-picker button { flex: 1; min-width: 0; padding: 8px 4px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; }
 .unit-type-picker button.active { background: var(--accent); border-color: var(--accent); color: white; }
+
+.block-selection-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.block-action-anchor { position: relative; }
+.block-action-trigger { min-height: 30px; padding: 0 8px; }
+.block-action-menu {
+  position: absolute; z-index: 5; top: calc(100% + 5px); right: 0;
+  min-width: 150px; padding: 5px; border: 1px solid var(--line); border-radius: 12px;
+  background: white; box-shadow: var(--floating-shadow);
+}
+.block-action-menu button { width: 100%; justify-content: flex-start; padding: 9px; border-radius: 8px; font-size: 12px; }
+.block-action-menu button:hover { background: var(--paper); }
+.block-action-menu button:last-child { color: #a52d28; }
+@media screen and (max-width: 700px) {
+  .block-action-trigger span { display: none; }
+  .block-selection-actions .secondary { font-size: 10px; }
+}
