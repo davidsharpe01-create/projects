@@ -171,18 +171,17 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
               key(label,fill,shape,z)
               world(shape,fill,stroke,width,true,z)
             }
-            detail('Corridor',layout.corridor,'#e7e4dd','#a9a298',.7)
+            const isPbsa='studios' in layout
+            detail('Corridor',layout.corridor,isPbsa?'#dedfe1':'#e7e4dd',isPbsa?'#999ca1':'#a9a298',.7)
             layout.cores.forEach(core=>detail('Core',core,coreFill,'#727678',.8))
             if('studios' in layout){
-              ctx.setLineDash([3,3])
-              layout.clusterEntrances.forEach(entrance=>world(entrance,undefined,'#856836',1.2,false,z))
-              ctx.setLineDash([])
               layout.uses.forEach(use=>detail(use.kind==='commercial'?'Commercial':'Communal',
                 use.outline,use.kind==='commercial'?'#dec4a2':'#c8c5ad','#8c8173',.7))
               layout.studios.forEach(room=>detail('Studio',room.outline,'#8bc4df','#426a7e',.7))
               layout.clusters.forEach(cluster=>{
-                cluster.bedrooms.forEach(room=>detail('Cluster bedroom',room.outline,'#bfb3df','#695482',.7))
-                detail('Cluster living / kitchen',cluster.kitchen.outline,'#ebc589','#856836',.8)
+                detail('Cluster corridor',cluster.corridor,'#eee6fa','#b79ed3',.55)
+                cluster.bedrooms.forEach(room=>detail('Cluster bedroom',room.outline,'#a57ad5','#634187',.7))
+                detail('Cluster living / kitchen',cluster.kitchen.outline,'#d2b7ed','#8961b2',.8)
               })
             }else{
               layout.uses.forEach(use=>detail(use.kind==='commercial'?'Commercial':'Communal',use.outline,

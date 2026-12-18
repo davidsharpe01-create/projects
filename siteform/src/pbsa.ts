@@ -27,13 +27,13 @@ const coreFrontage = 5.5
 const tolerance = 1e-7
 
 type Room = {outline:Point[]; area:number}
-type Cluster = {bedrooms:Room[]; kitchen:Room}
+type Cluster = {bedrooms:Room[]; kitchen:Room; corridor:Point[]}
 type GroundUse = {kind:'commercial'|'communal';outline:Point[]}
 type TravelRoute = {points:Point[]; distance:number; betweenCores:boolean}
 type Counts = {studios:number; clusterBedrooms:number; clusters:number; beds:number}
 export type PbsaFloor = {
   studios:Room[]; clusters:Cluster[]; uses:GroundUse[]; counts:Counts; nia:number
-  corridor:Point[]; cores:Point[][]; coreArea:number; corridorArea:number; travelRoutes:TravelRoute[]; clusterEntrances:Point[][]
+  corridor:Point[]; cores:Point[][]; coreArea:number; corridorArea:number; travelRoutes:TravelRoute[]
 }
 type PbsaResult = {ok:true; floors:PbsaFloor[]; counts:Counts}|{ok:false; reason:string}
 
@@ -79,7 +79,7 @@ function solvePbsa(block:Block,settings:PbsaSettings):PbsaResult {
       :rectangle(a,b,block.depth-wall-depth,block.depth-wall)
     return {outline,area:area(outline)}
   }
-  const makeCluster=(a:number,b:number,atStart:boolean):Cluster=>{
+  const makeCluster=(a:number,b:number,atStart:boolean,atBuildingEnd:boolean):Cluster=>{
     const livingStart=atStart?a:b-livingBays*bedroomPitch
     const kitchen=atStart?bay(livingStart,livingStart+livingBays*bedroomPitch-partition,1)
       :bay(livingStart+partition,b,1)
@@ -91,7 +91,11 @@ function solvePbsa(block:Block,settings:PbsaSettings):PbsaResult {
         return bay(x,x+bedroomPitch-partition,side,bedroomDepth)
       })
     })
-    return {bedrooms,kitchen}
+    // Leave the common corridor visible at both cluster boundaries.
+    const inset=.35
+    const corridor=rectangle(a+inset,b-inset,
+      atBuildingEnd?wall+bedroomDepth+partition:corridorStart,corridorEnd)
+    return {bedrooms,kitchen,corridor}
   }
 
   const spans=levels(block).map((_,floor)=>{
@@ -169,7 +173,8 @@ function solvePbsa(block:Block,settings:PbsaSettings):PbsaResult {
       }
       pairsRemaining-=count
     }
-    const clusters=clusterSegments.map(segment=>makeCluster(segment.a,segment.b,segment.atStart))
+    const clusters=clusterSegments.map(segment=>makeCluster(segment.a,segment.b,segment.atStart,
+      segment.a===a||segment.b===b))
     const cores=centres.map(x=>bay(x-halfCore,x+halfCore,0))
     const placeStudios=(from:number,to:number,side:number):Room[]=>{
       const count=Math.max(0,Math.floor((to-from+tolerance)/studioPitch))
@@ -210,9 +215,6 @@ function solvePbsa(block:Block,settings:PbsaSettings):PbsaResult {
       ...corridorEdge(corridorStart,clusterCorridorStart),
       [b,corridorEnd],[a,corridorEnd]
     ])
-    const clusterEntrances=clusterSegments.map(({a,b,atStart})=>world([
-      [atStart?b:a,corridorStart],[atStart?b:a,corridorEnd]
-    ]))
     const occupiedShare=floor===0?Math.min(100,settings.commercial+settings.communal):0
     const groundEnd=a+(b-a)*occupiedShare/100
     const commercialEnd=a+(b-a)*settings.commercial/100
@@ -230,7 +232,7 @@ function solvePbsa(block:Block,settings:PbsaSettings):PbsaResult {
     const clusterBedrooms=completeClusters.length*clusterBedroomsPerEnd
     return {
       studios:rooms,clusters:completeClusters,uses,
-      corridor,cores:cores.map(core=>core.outline),coreArea:cores.reduce((sum,core)=>sum+core.area,0),corridorArea:area(corridor),travelRoutes,clusterEntrances,
+      corridor,cores:cores.map(core=>core.outline),coreArea:cores.reduce((sum,core)=>sum+core.area,0),corridorArea:area(corridor),travelRoutes,
       counts:{studios:rooms.length,clusterBedrooms,clusters:completeClusters.length,beds:rooms.length+clusterBedrooms},
       nia:rooms.reduce((sum,room)=>sum+room.area,0)+completeClusters.reduce((sum,cluster)=>
         sum+cluster.kitchen.area+cluster.bedrooms.reduce((net,room)=>net+room.area,0),0)
