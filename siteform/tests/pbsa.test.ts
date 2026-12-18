@@ -110,3 +110,15 @@ test('PBSA ground floor uses leave upper student rooms and report their areas',(
   assert.ok(partial?.ok)
   assert.ok(partial.floors[0].counts.beds>0)
 })
+
+test('PBSA opens saved projects with incomplete or invalid room settings',()=>{
+  const saved={...block,pbsaSubdivision:true}
+  const incomplete={...project,pbsaSettings:{studioArea:19} as any}
+  const layout=pbsaLayout(saved,incomplete)
+  assert.ok(layout?.ok)
+  assert.ok(layout.floors.every(floor=>Number.isFinite(floor.nia)))
+  const invalid={...project,pbsaSettings:{studioArea:0,bedroomArea:NaN,studioShare:Infinity,commercial:NaN,communal:0}}
+  const recovered=pbsaLayout(saved,invalid)
+  assert.ok(recovered?.ok)
+  assert.ok(recovered.floors.every(floor=>Number.isFinite(floor.nia)))
+})

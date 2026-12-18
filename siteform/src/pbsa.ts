@@ -2,9 +2,18 @@ import {area, defaults, endInset, length, levels, type Block, type Point, type P
 
 export type PbsaSettings={studioArea:number;bedroomArea:number;studioShare:number;commercial:number;communal:number}
 export const defaultPbsaSettings:PbsaSettings={studioArea:17,bedroomArea:13,studioShare:70,commercial:0,communal:0}
-export const pbsaSettings=(project:Pick<Project,'pbsaSettings'>):PbsaSettings=>({
-  ...defaultPbsaSettings,...project.pbsaSettings
-})
+export const pbsaSettings=(project:Pick<Project,'pbsaSettings'>):PbsaSettings=>{
+  const saved=project.pbsaSettings
+  const number=(value:number|undefined,fallback:number,min:number,max:number)=>
+    value!==undefined&&Number.isFinite(value)?Math.max(min,Math.min(max,value)):fallback
+  return {
+    studioArea:number(saved?.studioArea,17,12,35),
+    bedroomArea:number(saved?.bedroomArea,13,10,25),
+    studioShare:number(saved?.studioShare,70,0,100),
+    commercial:number(saved?.commercial,0,0,100),
+    communal:number(saved?.communal,0,0,100)
+  }
+}
 const grid = 2.6
 const partition = .2
 const corridorWidth = 1.9
@@ -128,6 +137,7 @@ function solvePbsa(block:Block,settings:PbsaSettings):PbsaResult {
         const sections=Math.ceil(gap/(2*twoDirectionLimit))
         return Array.from({length:sections},(_,j)=>previous+gap*(j+1)/sections)
       })
+      if(filled.length>28)return {ok:false,reason:'This PBSA frontage needs too many cores to subdivide.'}
       storeys[floor]={left,right,firstCluster,lastCluster,centres:filled}
       inherited=filled
       break
@@ -145,7 +155,7 @@ function solvePbsa(block:Block,settings:PbsaSettings):PbsaResult {
     const targetBedrooms=available*(100-settings.studioShare)/100/
       (settings.bedroomArea+partition*bedroomDepth)
     const desiredClusters=Math.min(Math.floor(targetBedrooms/clusterBedroomsPerEnd),Math.floor(available/clusterLength))
-    const internalPairs=Math.max(0,Math.floor((desiredClusters-clusterSegments.length)/2))
+    const internalPairs=Math.min(40,Math.max(0,Math.floor((desiredClusters-clusterSegments.length)/2)))
     const firstCore=centres[0],lastCore=centres.at(-1)!
     const internalStart=firstCore+halfCore,internalEnd=lastCore-halfCore
     const pairSpan=2*clusterLength
