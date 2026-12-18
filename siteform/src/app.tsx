@@ -906,13 +906,18 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
           </div>}
 
           </div>
-          <div className="summary-grid" aria-live="polite">
-            <div><span>Units</span><strong>{summary.units===null?'—':format(summary.units)}</strong></div>
-            <div><span title="Dwellings per hectare">Density</span><strong>{summary.site&&summary.density!==null?format(summary.density,1):'—'} <small>dph</small></strong></div>
-            <div title="Level 1 and above: modelled net area ÷ gross internal area">
-              <span>Efficiency (L1+)</span><strong>{summary.efficiency===null?'—':format(summary.efficiency,1)+'%'}</strong><small>NIA / GIA</small>
+          <dl className="overview-metrics" aria-live="polite">
+            <div><dt>Units</dt><dd>{summary.units===null?'—':format(summary.units)}</dd></div>
+            <div><dt>GIA</dt><dd>{summary.gia===null?'—':<>{format(summary.gia)} <small>m²</small></>}</dd></div>
+            <div>
+              <dt title="Dwellings per hectare of the site">Density</dt>
+              <dd>{summary.site&&summary.density!==null?<>{format(summary.density,1)} <small>dph</small></>:'—'}</dd>
             </div>
-          </div>
+            <div>
+              <dt title="Level 1 and above: net internal area divided by gross internal area">Efficiency (L1+)</dt>
+              <dd>{summary.efficiency===null?'—':<>{format(summary.efficiency,1)}<small>%</small></>}</dd>
+            </div>
+          </dl>
         </div>
         <div className="inspector-details" id="inspector-details">
           <div className="overview-details">
