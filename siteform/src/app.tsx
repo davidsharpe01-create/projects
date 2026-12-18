@@ -72,7 +72,6 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const [overviewUnitType,setOverviewUnitType]=useState<'house'|'apartment'|'pbsa'>('apartment')
   const [addingVertex,setAddingVertex]=useState(false)
   const [toolsOpen,setToolsOpen]=useState(false)
-  const [blockMenuOpen,setBlockMenuOpen]=useState(false)
   const toolbarRef=useRef<HTMLDivElement>(null)
   const sheetStart=useRef<number|null>(null)
   const sheetSwiped=useRef(false)
@@ -80,7 +79,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const location=siteLocation(project)
   const [selection,setSelection]=useState<string|null>(null)
   const selected=project.blocks.find(b=>b.id===selection)
-  useEffect(()=>{setBlockMenuOpen(false);if(!selection&&tool==='move'||!selection&&tool==='rotate')setTool('select')},[selection])
+  useEffect(()=>{if(!selection&&(tool==='move'||tool==='rotate'))setTool('select')},[selection,tool])
   const [drawHouseStoreys,setDrawHouseStoreys]=useState<HouseStoreys>(3)
   const houseHeights=project.houseHeights??defaultHouseHeights
   const [tool,setTool]=useState<Tool>('select')
@@ -774,24 +773,41 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
         onClick={()=>{setMenu(null);setToolsOpen(open=>!open)}}>
         <Icon name="settings" size={16}/><span>{tool==='select'?'Tools':tools.find(item=>item.id===tool)?.name??(tool==='vertices'?'Boundary':tool==='ghost'?'Ghost':'Show')}</span><Icon name="chevron" size={14}/>
       </button>
-      <section id="design-tools" className="toolbar" aria-label="Design tools">
-      <div className="toolset">
-        {tools.map(t=><Button key={t.id} icon={t.icon} kind="tool" title={t.name}
-          active={tool===t.id||(t.id==='boundary'&&tool==='vertices')} onClick={()=>{choose(t.id);setToolsOpen(false)}}><span>{t.name}</span></Button>)}
-        <Button icon="ghost" kind="tool ghost-tool" title="Ghost existing buildings" active={tool==='ghost'}
-          disabled={!layers.context||!contextStatus?.data.buildings.length} onClick={()=>{choose(tool==='ghost'?'select':'ghost');setToolsOpen(false)}}>
-          <span>Ghost</span>
-        </Button>
+      <section id="design-tools" className="toolbar" aria-label="Creation tools">
+        <div className="toolset creation-site" aria-label="Site tools">
+          {tools.filter(item=>item.id==='select'||item.id==='boundary'||item.id==='measure').map(item=>
+            <Button key={item.id} icon={item.icon} kind="tool" title={item.name}
+              active={tool===item.id||(item.id==='boundary'&&tool==='vertices')}
+              onClick={()=>{choose(item.id);setToolsOpen(false)}}><span>{item.name}</span></Button>)}
+        </div>
+        <div className="toolset creation-buildings" aria-label="Building creation tools">
+          {tools.filter(item=>isBuildingTool(item.id)).map(item=>
+            <Button key={item.id} icon={item.icon} kind="tool" title={item.name}
+              active={tool===item.id} onClick={()=>{choose(item.id);setToolsOpen(false)}}><span>{item.name}</span></Button>)}
+        </div>
         <div className="tool-divider history"><Button icon="undo" kind="square" title="Undo" disabled={!history.past.length} onClick={undo}/><Button icon="redo" kind="square" title="Redo" disabled={!history.future.length} onClick={redo}/></div>
-      </div>
       <div className="tool-preferences"><label className="snap" title="Snapping"><input aria-label="Snapping" type="checkbox" checked={snap} onChange={e=>{setSnap(e.target.checked);setGuide(undefined)}}/><span>Snapping</span></label>
       <span className="foot-divider"/><div className="menu-anchor help" data-disclosure="help"><button type="button" className="square" aria-label="Workspace help"
         title="Workspace help" data-disclosure-trigger aria-expanded={menu==='help'} onClick={()=>setOption('help')}><Icon name="help"/></button>
-        {menu==='help'&&<div className="popover help-menu"><strong>Workspace controls</strong><p>Left-drag away from editing handles in Select to pan. Right-drag or middle-drag to orbit in 3D. Hold left and middle together to pan. In Plan, navigation drags pan. Roll the mouse wheel to zoom around the cursor. On touch screens, drag one finger on the scene to orbit in 3D, or start on a handle to edit. Drag two fingers to pan and pinch to zoom. Snapping follows building faces and angles, with a 0.5 m grid elsewhere.</p><p>Selecting a building opens its ground-floor frontage. Click above ground to select the lowest setback, then click a specific floor to edit it. Blue shading starts at the active floor and extends upwards. Drag a terrace height handle to raise or lower that setback. Click or tap a handle to pick it up, then click or tap again to place it. You can also drag a handle directly. Click empty space to finish. Press Delete or Backspace to delete the selected block.</p><p>Use Boundary → Edit boundary to adjust the redline. Use the toolbar to undo or redo and the block properties to duplicate or delete.</p><a href="https://www.openstreetmap.org/#map=19/52.4749/-1.889077" target="_blank" rel="noreferrer">Open UK map reference ↗</a></div>}
+        {menu==='help'&&<div className="popover help-menu"><strong>Workspace controls</strong><p>Left-drag away from editing handles in Select to pan. Right-drag or middle-drag to orbit in 3D. Hold left and middle together to pan. In Plan, navigation drags pan. Roll the mouse wheel to zoom around the cursor. On touch screens, drag one finger on the scene to orbit in 3D, or start on a handle to edit. Drag two fingers to pan and pinch to zoom. Snapping follows building faces and angles, with a 0.5 m grid elsewhere.</p><p>Selecting a building opens its ground-floor frontage. Click above ground to select the lowest setback, then click a specific floor to edit it. Blue shading starts at the active floor and extends upwards. Drag a terrace height handle to raise or lower that setback. Click or tap a handle to pick it up, then click or tap again to place it. You can also drag a handle directly. Click empty space to finish. Press Delete or Backspace to delete the selected block.</p><p>Use Boundary → Edit boundary to adjust the redline. Use the toolbar to undo or redo and the selected building actions to duplicate or delete.</p><a href="https://www.openstreetmap.org/#map=19/52.4749/-1.889077" target="_blank" rel="noreferrer">Open UK map reference ↗</a></div>}
       </div>
       </div>
     </section>
     </div>
+    {selected&&<div className="workspace-panel selected-actions" role="group" aria-label={selected.name+' actions'}>
+      <button type="button" className={tool==='move'?'active':''} aria-pressed={tool==='move'} onClick={()=>choose(tool==='move'?'select':'move')}><Icon name="move" size={15}/><span>Move</span></button>
+      <button type="button" className={tool==='rotate'?'active':''} aria-pressed={tool==='rotate'} onClick={()=>choose(tool==='rotate'?'select':'rotate')}><Icon name="rotate" size={15}/><span>Rotate</span></button>
+      <button type="button" onClick={()=>{
+        cancelPickedHandle()
+        choose('select')
+        setFloor(0)
+        setEditFloor(0)
+        setShowInspector(false)
+        setAddingVertex(true)
+      }}><Icon name="plus" size={15}/><span>Add vertex</span></button>
+      <button type="button" onClick={()=>duplicate(selected)}><Icon name="copy" size={15}/><span>Duplicate</span></button>
+      <button type="button" onClick={remove}><Icon name="trash" size={15}/><span>Delete</span></button>
+    </div>}
         <div className="menu-anchor workspace-layers" data-disclosure="view">
           <button type="button" className="layer-button" data-disclosure-trigger aria-expanded={menu==='view'} onClick={()=>{setToolsOpen(false);setOption('view')}}>
             <Icon name="layers" size={17}/>View<Icon name="chevron" size={13}/>
@@ -873,25 +889,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
         <div className="overview">
           <div className="heading"><div className="overview-title"><h1>{selected?.name??'Overview'}</h1>{selected&&<p className="block-typology">{blockTypes[selected.type].label}{selectedLayout?.ok&&selectedLayout.hrb?' (HRB)':''}</p>}</div>{selected&&<div className="block-selection-actions">
             <button type="button" className="secondary" onClick={()=>{choose('select');revealBlock(null);setEditFloor(0)}}>Clear selection</button>
-            <div className="block-action-anchor">
-              <button type="button" className="block-action-trigger secondary" aria-expanded={blockMenuOpen}
-                aria-label="Block actions" onClick={()=>setBlockMenuOpen(open=>!open)}><Icon name="settings" size={16}/><span>Actions</span></button>
-              {blockMenuOpen&&<div className="block-action-menu" role="group" aria-label="Block actions">
-                <button type="button" aria-pressed={tool==='move'} onClick={()=>{setBlockMenuOpen(false);choose(tool==='move'?'select':'move')}}><Icon name="move" size={15}/>Move</button>
-                <button type="button" aria-pressed={tool==='rotate'} onClick={()=>{setBlockMenuOpen(false);choose(tool==='rotate'?'select':'rotate')}}><Icon name="rotate" size={15}/>Rotate</button>
-                <button type="button" onClick={()=>{
-                  setBlockMenuOpen(false)
-                  cancelPickedHandle()
-                  choose('select')
-                  setFloor(0)
-                  setEditFloor(0)
-                  setShowInspector(false)
-                  setAddingVertex(true)
-                }}><Icon name="plus" size={15}/>Add vertex</button>
-                <button type="button" onClick={()=>{setBlockMenuOpen(false);duplicate(selected)}}><Icon name="copy" size={15}/>Duplicate</button>
-                <button type="button" onClick={()=>{setBlockMenuOpen(false);remove()}}><Icon name="trash" size={15}/>Delete</button>
-              </div>}
-            </div>
+
           </div>}
 
           </div>
