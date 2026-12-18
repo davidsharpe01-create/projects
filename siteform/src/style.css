@@ -536,3 +536,4 @@ body:has(.sites-overview) { background: #f6f5f1; }
   .block-action-trigger span { display: none; }
   .block-selection-actions .secondary { font-size: 10px; }
 }
+.block-action-menu button[aria-pressed="true"] { background: var(--accent-wash); color: var(--accent-dark); }

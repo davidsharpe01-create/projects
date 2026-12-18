@@ -22,7 +22,6 @@ const tools:{id:Tool;icon:string;name:string}[]=[
   {id:'select',icon:'mouse',name:'Select'},{id:'boundary',icon:'boundary',name:'Boundary'},
   {id:'house',icon:'house',name:blockTypes.house.label},{id:'apartment',icon:'building',name:'Apartment'},
   {id:'office',icon:'office',name:'Office'},{id:'pbsa',icon:'pbsa',name:'PBSA'},
-  {id:'move',icon:'move',name:'Move'},{id:'rotate',icon:'rotate',name:'Rotate'},
   {id:'measure',icon:'ruler',name:'Measure'}
 ]
 const format=(n:number,places=0)=>n.toLocaleString('en-GB',{maximumFractionDigits:places,minimumFractionDigits:places})
@@ -81,7 +80,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const location=siteLocation(project)
   const [selection,setSelection]=useState<string|null>(null)
   const selected=project.blocks.find(b=>b.id===selection)
-  useEffect(()=>setBlockMenuOpen(false),[selection])
+  useEffect(()=>{setBlockMenuOpen(false);if(!selection&&tool==='move'||!selection&&tool==='rotate')setTool('select')},[selection])
   const [drawHouseStoreys,setDrawHouseStoreys]=useState<HouseStoreys>(3)
   const houseHeights=project.houseHeights??defaultHouseHeights
   const [tool,setTool]=useState<Tool>('select')
@@ -878,6 +877,8 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
               <button type="button" className="block-action-trigger secondary" aria-expanded={blockMenuOpen}
                 aria-label="Block actions" onClick={()=>setBlockMenuOpen(open=>!open)}><Icon name="settings" size={16}/><span>Actions</span></button>
               {blockMenuOpen&&<div className="block-action-menu" role="group" aria-label="Block actions">
+                <button type="button" aria-pressed={tool==='move'} onClick={()=>{setBlockMenuOpen(false);choose(tool==='move'?'select':'move')}}><Icon name="move" size={15}/>Move</button>
+                <button type="button" aria-pressed={tool==='rotate'} onClick={()=>{setBlockMenuOpen(false);choose(tool==='rotate'?'select':'rotate')}}><Icon name="rotate" size={15}/>Rotate</button>
                 <button type="button" onClick={()=>{
                   setBlockMenuOpen(false)
                   cancelPickedHandle()
