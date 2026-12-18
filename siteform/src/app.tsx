@@ -10,6 +10,7 @@ import {defaultAddress,isDefaultAddress,siteLocation} from './project'
 import {SiteWorkspace,saveSite,type Site} from './sites'
 import {ProjectViews,SchedulePage} from './schedule'
 import {apartmentLayout,apartmentSettings,areaTarget,defaultApartmentOptions,type ApartmentOptions} from './apartment'
+import {pbsaLayout} from './pbsa'
 import {defaultMix,dwellingTypes,ndss,ndssVersion,type DwellingType} from './ndss'
 import './style.css'
 
@@ -172,6 +173,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const settings=apartmentSettings(project)
   const targetMix=balanceMix(settings.mix)
   const selectedLayout=selected?apartmentLayout(selected,project):undefined
+  const selectedPbsa=selected?pbsaLayout(selected):undefined
   const selectedUnits=selectedLayout?.ok?selectedLayout.floors.flatMap(f=>f.units):[]
   const summary=useMemo(()=>selected?development({...project,blocks:[selected]}):totals,[selected,project,totals])
   const storyCount=Math.max(1,...project.blocks.map(floors))
@@ -219,6 +221,11 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   },[showSchedule,activeHandle,showFloorplates,camera,plan,floor,selectedFloor,project,preview,selection,draft,pointer,guide,size,layers,opacity,tool,contextStatus,aerial,ghosted])
   function commit(next:Project,trimUpper=false){
     for(const block of next.blocks){
+      const studentLayout=pbsaLayout(block)
+      if(studentLayout&&!studentLayout.ok){
+        setNotice(block.name+' · '+studentLayout.reason)
+        return false
+      }
       const layout=apartmentLayout(block,next)
       if(!layout||layout.ok)continue
       const truncated=trimUpper&&layout.floor!==undefined&&layout.floor>0?resizeStoreys(block,layout.floor):null
@@ -265,7 +272,8 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
       ground:toHouse?houseHeights.ground:Math.max(minimumHeight,heights.ground),
       upper:toHouse?houseHeights.upper:Math.max(minimumHeight,heights.upper),
       setbacks:toHouse?undefined:block.setbacks,
-      apartmentLayout:undefined
+      apartmentLayout:undefined,
+      pbsaSubdivision:undefined
     }
     if(!updateBlock(next))return
     setEditFloor(level=>toHouse?0:Math.min(level,floors(next)-1))
@@ -853,9 +861,9 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
 
           </div>
           <div className="summary-grid" aria-live="polite">
-            <div><span>Homes</span><strong>{summary.homes===null?'—':format(summary.homes)}</strong></div>
+            {selected?.type==='pbsa'?<div><span>Student beds</span><strong>{selectedPbsa?.ok?format(summary.studentBeds):'—'}</strong></div>:<div><span>Homes</span><strong>{summary.homes===null?'—':format(summary.homes)}</strong></div>}
             <div><span title="Dwellings per hectare">Density</span><strong>{summary.site&&summary.density!==null?format(summary.density,1):'—'} <small>dph</small></strong></div>
-            <div title="Level 1 and above: net dwelling area ÷ gross internal area of modelled houses and subdivided apartment blocks">
+            <div title="Level 1 and above: modelled net area ÷ gross internal area">
               <span>Efficiency (L1+)</span><strong>{summary.efficiency===null?'—':format(summary.efficiency,1)+'%'}</strong><small>NIA / GIA</small>
             </div>
           </div>
@@ -869,6 +877,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
                 if(apartmentAreaPerHome!==totals.apartmentAreaPerHome)commit({...project,apartmentAreaPerHome})
               }}/>
           </div>}
+          {!selected&&summary.studentBeds>0&&<p className="summary-note">{format(summary.studentBeds)} student beds</p>}
           <h2 className="gia-heading">GIA by use</h2>
           <dl className="gia-breakdown" aria-live="polite">
             {(['house','apartment','office','pbsa'] as const).map(type=><div key={type}>
@@ -912,6 +921,17 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
                   {Array.from({length:selected.floors},(_,i)=><option key={i} value={i}>{i===0?'Ground':`Floor ${i}`}</option>)}
                 </select>
               </label>}
+            {selected.type==='pbsa'&&<div className="subdivision">
+              {selected.pbsaSubdivision?<>
+                <div className="subdivision-actions">
+                  <button type="button" className="secondary" onClick={()=>switchView(true,selectedFloor)}>View PBSA plan</button>
+                  <button type="button" className="secondary" onClick={()=>updateBlock({...selected,pbsaSubdivision:undefined})}>Remove subdivision</button>
+                </div>
+                {selectedPbsa?.ok&&<p className="summary-note">{format(selectedPbsa.counts.studios)} studios · {format(selectedPbsa.counts.clusterBedrooms)} cluster bedrooms in {format(selectedPbsa.counts.clusters)} clusters</p>}
+              </>:<button type="button" className="primary" onClick={()=>{
+                if(updateBlock({...selected,pbsaSubdivision:true})&&!plan)setRevealedBlock(selected.id)
+              }}>Subdivide PBSA</button>}
+            </div>}
             {selected.type==='apartment'&&<div className="subdivision">
               {selected.apartmentLayout?<>
                 <div className="subdivision-actions">

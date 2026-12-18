@@ -1,5 +1,6 @@
 import earcut from 'earcut'
 import {apartmentLayout,type ApartmentFloor} from './apartment'
+import {pbsaLayout,type PbsaFloor} from './pbsa'
 import {ndss} from './ndss'
 import type {SnapGuide} from './snap'
 import type {AerialTile} from './aerial'
@@ -129,7 +130,7 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
   const activeFloorMaterial:Material={
     ...white,roof:'#edf6fc',walls:['#b6d4e7','#a5c8e1','#afcee4','#c1dcec'],line:editingBlue,floor:editingBlue
   }
-  const face=(poly:Point[],z:number,material:Material,storeys:number[],id?:string,base=0,storey?:number,cap=true,topRoof=true,holes:Point[][]=[],triangles?:Point[][],contextIndex?:number,outlineOnly=false,layout?:ApartmentFloor,showTravel=false,wallOpacity?:number,showLayout=true,setbackEdges:SetbackEdge[]=[],interior?:Point[]|null)=>{
+  const face=(poly:Point[],z:number,material:Material,storeys:number[],id?:string,base=0,storey?:number,cap=true,topRoof=true,holes:Point[][]=[],triangles?:Point[][],contextIndex?:number,outlineOnly=false,layout?:ApartmentFloor|PbsaFloor,showTravel=false,wallOpacity?:number,showLayout=true,setbackEdges:SetbackEdge[]=[],interior?:Point[]|null)=>{
     const top=poly.map(p=>xy(p,z))
     if(!plan&&z>base){
       const winding=poly.reduce((sum,p,i)=>{const q=poly[(i+1)%poly.length];return sum+p[0]*q[1]-p[1]*q[0]},0)
@@ -172,12 +173,20 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
             }
             detail('Corridor',layout.corridor,'#e7e4dd','#a9a298',.7)
             layout.cores.forEach(core=>detail('Core',core,coreFill,'#727678',.8))
-            layout.uses.forEach(use=>detail(use.kind==='commercial'?'Commercial':'Communal',use.outline,
-              use.kind==='commercial'?'#dec4a2':'#c8c5ad','#8c8173',.7))
-            layout.units.forEach(unit=>detail(unit.type,unit.outline,
-              project.apartmentSettings?.colours?.[unit.type]??ndss[unit.type].colour,'#66615b',.65))
+            if('studios' in layout){
+              layout.studios.forEach(room=>detail('Studio',room.outline,'#8bc4df','#426a7e',.7))
+              layout.clusters.forEach(cluster=>{
+                cluster.bedrooms.forEach(room=>detail('Cluster bedroom',room.outline,'#bfb3df','#695482',.7))
+                detail('Cluster kitchen',cluster.kitchen.outline,'#ebc589','#856836',.8)
+              })
+            }else{
+              layout.uses.forEach(use=>detail(use.kind==='commercial'?'Commercial':'Communal',use.outline,
+                use.kind==='commercial'?'#dec4a2':'#c8c5ad','#8c8173',.7))
+              layout.units.forEach(unit=>detail(unit.type,unit.outline,
+                project.apartmentSettings?.colours?.[unit.type]??ndss[unit.type].colour,'#66615b',.65))
+            }
           }
-          if(layers.travel&&showTravel&&id===selected){
+          if('travelRoutes' in layout&&layers.travel&&showTravel&&id===selected){
             const red='#a52d28'
             const annotations=layout.travelRoutes.flatMap(route=>{
               const portions=exposedRoute(route.points,setbackEdges)
@@ -241,7 +250,7 @@ export function draw(canvas:HTMLCanvasElement,scene:Scene) {
   project.blocks.forEach(b=>{
     if(plan && floor>=floors(b))return
     const polys=footprints(b,project.targets),z=plan?0:height(b,project.houseHeights)+b.level
-    const layout=scene.skipLayouts?undefined:apartmentLayout(b,project)
+    const layout=scene.skipLayouts?undefined:b.type==='pbsa'?pbsaLayout(b):apartmentLayout(b,project)
     const validLayout=layout?.ok?layout:undefined
     const detailed=layers.floorplates||b.id===selected&&scene.showFloorplates
     const stack=!plan&&detailed

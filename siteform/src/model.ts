@@ -1,11 +1,12 @@
 import {apartmentLayout,type ApartmentOptions,type ApartmentSettings} from './apartment.ts'
+import {pbsaLayout} from './pbsa.ts'
 import {dwellingTypes,ndss,ndssCeiling,type DwellingType} from './ndss.ts'
 export type Point = [number, number]
 export type HouseType = '3B5P' | '3B6P'
 export type HouseStoreys = 2 | 3
 export type StoreyHeights = {ground:number;upper:number}
 export type BlockType = 'house' | 'apartment' | 'office' | 'pbsa'
-export type Block = {id:string; name:string; type:BlockType; line:Point[]; depth:number; floors:number; ground:number; upper:number; level:number; houseType:HouseType; setbacks?:Point[]; apartmentLayout?:ApartmentOptions}
+export type Block = {id:string; name:string; type:BlockType; line:Point[]; depth:number; floors:number; ground:number; upper:number; level:number; houseType:HouseType; setbacks?:Point[]; apartmentLayout?:ApartmentOptions; pbsaSubdivision?:boolean}
 export const defaultApartmentAreaPerHome=80
 export type Project = {houseHeights?:StoreyHeights;apartmentAreaPerHome?:number; apartmentSettings?:ApartmentSettings; anchor?:{lat:number;lon:number}; boundary:Point[]; blocks:Block[]; targets:Record<HouseType,number>; colours:Record<HouseType,string>}
 export const defaults = { frontage:4.5, external:0.6, party:0.3, houseFloors:3, houseHeight:3 }
@@ -269,10 +270,11 @@ export function blockStats(b:Block,p:Project) {
   const outlines=units?units.map(unit=>unit.outline):footprints(b,p.targets)
   const footprint=outlines.reduce((sum,poly)=>sum+area(poly),0)
   const layout=apartmentLayout(b,p)
+  const studentLayout=pbsaLayout(b)
   const houseNia=units?.reduce((sum,unit)=>sum+unit.nia,0)
   const houseGia=units?.reduce((sum,unit)=>sum+unit.internalArea,0)
   const floorAreas=levels(b).map((_,i)=>{
-    const nia=houseNia??(layout?.ok?layout.floors[i].units.reduce((sum,unit)=>sum+unit.area,0):null)
+    const nia=houseNia??(studentLayout?.ok?studentLayout.floors[i].nia:undefined)??(layout?.ok?layout.floors[i].units.reduce((sum,unit)=>sum+unit.area,0):null)
     if(houseGia!==undefined)return {gea:footprint,gia:houseGia,nia}
     if(!outlines[0])return {gea:0,gia:0,nia}
     const polygon=floorOutline(b,outlines[0],i)
@@ -289,7 +291,8 @@ export function blockStats(b:Block,p:Project) {
     !inside(a,p.boundary) || p.boundary.some((c,j)=>intersects(a,poly[(i+1)%poly.length],c,p.boundary[(j+1)%p.boundary.length]))
   ))
   const houses=b.type==='house'?outlines.length:0
-  return {footprint, gross, gia, nia, upperNia, upperGia, houses, outside, floorAreas}
+  const studentBeds=studentLayout?.ok?studentLayout.counts.beds:0
+  return {footprint, gross, gia, nia, studentBeds, upperNia, upperGia, houses, outside, floorAreas}
 }
 export function development(p:Project) {
   const site=area(p.boundary)
@@ -327,8 +330,8 @@ export function development(p:Project) {
     }
     const useGia=giaByUse[b.type]
     giaByUse[b.type]=useGia===null||s.gia===null?null:useGia+s.gia
-    return {gross:total.gross+s.gross,gia:total.gia===null||s.gia===null?null:total.gia+s.gia,footprint:total.footprint+s.footprint,houses:total.houses+s.houses,nia:total.nia===null&&s.nia===null?null:(total.nia??0)+(s.nia??0)}
-  },{gross:0,gia:0 as number|null,footprint:0,houses:0,nia:null as number|null})
+    return {gross:total.gross+s.gross,gia:total.gia===null||s.gia===null?null:total.gia+s.gia,footprint:total.footprint+s.footprint,houses:total.houses+s.houses,studentBeds:total.studentBeds+s.studentBeds,nia:total.nia===null&&s.nia===null?null:(total.nia??0)+(s.nia??0)}
+  },{gross:0,gia:0 as number|null,footprint:0,houses:0,studentBeds:0,nia:null as number|null})
   const savedArea=p.apartmentAreaPerHome
   const apartmentAreaPerHome=savedArea!==undefined&&Number.isFinite(savedArea)&&savedArea>=1?savedArea:defaultApartmentAreaPerHome
   const estimatedApartments=estimatedGia===null?null:Math.floor(estimatedGia/apartmentAreaPerHome)
@@ -349,11 +352,24 @@ function efficiency(nia:number,gia:number|null){
   return gia?nia*100/gia:null
 }
 export function csv(p:Project) {
-  const headings=['Block','Type','Storeys','Height (m)','Footprint (m²)','External floor area (m²)','Houses','House type','NIA (m²)','Site area (m²)','Efficiency (L1+) (%)']
+  const headings=['Block','Type','Storeys','Height (m)','Footprint (m²)','External floor area (m²)','Houses','House type','NIA (m²)','Site area (m²)','Efficiency (L1+) (%)','Student beds','Studios','Cluster bedrooms','Clusters']
   const fixed=(n:number|null)=>n===null?'':n.toFixed(2)
-  const rows=p.blocks.map(b=>{const s=blockStats(b,p);return [b.name,b.type,floors(b),fixed(height(b,p.houseHeights)),fixed(s.footprint),fixed(s.gross),s.houses,b.type==='house'?b.houseType:'',fixed(s.nia),'',fixed(efficiency(s.upperNia,s.upperGia))]})
+  let studios=0,clusterBedrooms=0,clusters=0
+  const rows=p.blocks.map(b=>{
+    const s=blockStats(b,p)
+    const student=pbsaLayout(b)
+    const counts=student?.ok?student.counts:undefined
+    studios+=counts?.studios??0
+    clusterBedrooms+=counts?.clusterBedrooms??0
+    clusters+=counts?.clusters??0
+    return [b.name,b.type,floors(b),fixed(height(b,p.houseHeights)),fixed(s.footprint),fixed(s.gross),
+      s.houses,b.type==='house'?b.houseType:'',fixed(s.nia),'',fixed(efficiency(s.upperNia,s.upperGia)),
+      counts?.beds??'',counts?.studios??'',counts?.clusterBedrooms??'',counts?.clusters??'']
+  })
   const t=development(p)
-  return [headings,...rows,['Site total','','','',fixed(t.footprint),fixed(t.gross),t.houses,'',fixed(t.nia),fixed(t.site),fixed(t.efficiency)]].map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')
+  return [headings,...rows,['Site total','','','',fixed(t.footprint),fixed(t.gross),t.houses,'',
+    fixed(t.nia),fixed(t.site),fixed(t.efficiency),t.studentBeds,studios,clusterBedrooms,clusters]]
+    .map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')
 }
 
 function overlapRectangles(a:Point[],b:Point[]) {

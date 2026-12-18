@@ -1,0 +1,63 @@
+import {strict as assert} from 'node:assert'
+import {test} from 'node:test'
+import {area,blockStats,csv,development,footprints,floorOutline,newBlock,type Block} from '../src/model.ts'
+import {pbsaLayout} from '../src/pbsa.ts'
+import {blankProject} from '../src/project.ts'
+
+const project=blankProject()
+const block:Block={...newBlock(project,'pbsa',[[0,0],[60,0]]),pbsaSubdivision:true}
+
+test('PBSA puts six-bedroom clusters and kitchens at both ends of a double-loaded studio floor',()=>{
+  const layout=pbsaLayout(block)
+  assert.ok(layout?.ok)
+  for(const floor of layout.floors){
+    assert.equal(floor.clusters.length,2)
+    assert.ok(floor.studios.some(room=>room.outline[0][1]<block.depth/2))
+    assert.ok(floor.studios.some(room=>room.outline[0][1]>block.depth/2))
+    assert.ok(floor.studios.every(room=>room.area>=17-1e-7))
+    for(const cluster of floor.clusters){
+      assert.equal(cluster.bedrooms.length,6)
+      assert.ok(cluster.bedrooms.every(room=>Math.abs(room.area-13)<1e-7))
+    }
+    assert.equal(floor.clusters[0].kitchen.outline[0][0],.6)
+    assert.equal(floor.clusters[1].kitchen.outline[1][0],59.4)
+    assert.equal(floor.counts.beds,floor.studios.length+12)
+  }
+  const scheme={...project,blocks:[block]}
+  assert.equal(development(scheme).studentBeds,layout.counts.beds)
+  assert.equal(development(scheme).homes,0)
+  assert.match(csv(scheme),/"Student beds","Studios","Cluster bedrooms","Clusters"/)
+  assert.ok(blockStats(block,scheme).nia!>0)
+})
+
+test('PBSA adapts to rotated setbacks and keeps its core aligned through the stack',()=>{
+  const stepped:Block={...block,line:[[0,0],[36,48]],setbacks:[[0,0],[0,0],[18,12],[18,12]]}
+  const layout=pbsaLayout(stepped)
+  assert.ok(layout?.ok)
+  const outline=footprints(stepped,project.targets)[0]
+  assert.ok(layout.floors[0].counts.beds>layout.floors[3].counts.beds)
+  for(const [i,floor] of layout.floors.entries()){
+    assert.deepEqual(floor.cores,layout.floors[0].cores)
+    const plate=floorOutline(stepped,outline,i)
+    assert.ok(floor.nia+floor.coreArea+floor.corridorArea<=area(plate))
+    for(const room of [...floor.studios,...floor.clusters.flatMap(cluster=>[cluster.kitchen,...cluster.bedrooms])]){
+      for(const [x,y] of room.outline){
+        const station=x*.6+y*.8
+        const depth=-x*.8+y*.6
+        assert.ok(station>=(i>=2?18:0)+.6-1e-7)
+        assert.ok(station<=60-(i>=2?12:0)-.6+1e-7)
+        assert.ok(depth>=.6-1e-7&&depth<=stepped.depth-.6+1e-7)
+      }
+    }
+  }
+})
+
+test('PBSA falls back to studios on short floors and reports unsuitable footprints',()=>{
+  const short=pbsaLayout({...block,line:[[0,0],[12,0]]})
+  assert.ok(short?.ok)
+  assert.equal(short.counts.clusters,0)
+  assert.ok(short.counts.studios>0)
+  assert.equal(pbsaLayout({...block,depth:8})?.ok,false)
+  assert.equal(pbsaLayout({...block,line:[[0,0],[20,0],[20,40]]})?.ok,false)
+  assert.equal(pbsaLayout({...block,pbsaSubdivision:undefined}),undefined)
+})

@@ -1,4 +1,5 @@
 import {apartmentLayout} from './apartment'
+import {pbsaLayout} from './pbsa'
 import {area,blockStats,blockTypes,type Project} from './model'
 import {dwellingTypes} from './ndss'
 import {Icon} from './icons'
@@ -6,13 +7,14 @@ import {Icon} from './icons'
 const number=new Intl.NumberFormat('en-GB',{maximumFractionDigits:1})
 const format=(value:number|null)=>value===null?'—':number.format(value)
 
-type Measures={gea:number;gia:number|null;units:number;nia:number|null;commercial:number;communal:number;core:number;corridor:number}
-const empty:Measures={gea:0,gia:0,units:0,nia:null,commercial:0,communal:0,core:0,corridor:0}
+type Measures={gea:number;gia:number|null;units:number;nia:number|null;commercial:number;communal:number;core:number;corridor:number; beds:number; studios:number; clusterBedrooms:number; clusters:number}
+const empty:Measures={gea:0,gia:0,units:0,nia:null,commercial:0,communal:0,core:0,corridor:0,beds:0,studios:0,clusterBedrooms:0,clusters:0}
 function sum(rows:Measures[]):Measures {
   return rows.reduce((a,b)=>({
     gea:a.gea+b.gea,gia:a.gia===null||b.gia===null?null:a.gia+b.gia,
     units:a.units+b.units,nia:a.nia===null&&b.nia===null?null:(a.nia??0)+(b.nia??0),commercial:a.commercial+b.commercial,
-    communal:a.communal+b.communal,core:a.core+b.core,corridor:a.corridor+b.corridor
+    communal:a.communal+b.communal,core:a.core+b.core,corridor:a.corridor+b.corridor,
+    beds:a.beds+b.beds,studios:a.studios+b.studios,clusterBedrooms:a.clusterBedrooms+b.clusterBedrooms,clusters:a.clusters+b.clusters
   }),empty)
 }
 
@@ -20,13 +22,17 @@ export function scheduleBlocks(project:Project){
   return project.blocks.map(block=>{
     const stats=blockStats(block,project)
     const layout=apartmentLayout(block,project)
+    const studentLayout=pbsaLayout(block)
     const byLevel=stats.floorAreas.map((measure,i):Measures=>{
       const plate=layout?.ok?layout.floors[i]:undefined
+      const student=studentLayout?.ok?studentLayout.floors[i]:undefined
       return {...measure,
         units:plate?.units.length??(i===0?stats.houses:0),
         commercial:plate?.uses.filter(use=>use.kind==='commercial').reduce((total,use)=>total+area(use.outline),0)??0,
-        communal:plate?.uses.filter(use=>use.kind==='communal').reduce((total,use)=>total+area(use.outline),0)??0,
-        core:plate?.coreArea??0,corridor:plate?.corridorArea??0
+        communal:plate?.uses.filter(use=>use.kind==='communal').reduce((total,use)=>total+area(use.outline),0)??student?.clusters.reduce((sum,cluster)=>sum+cluster.kitchen.area,0)??0,
+        core:plate?.coreArea??student?.coreArea??0,corridor:plate?.corridorArea??student?.corridorArea??0,
+        beds:student?.counts.beds??0,studios:student?.counts.studios??0,
+        clusterBedrooms:student?.counts.clusterBedrooms??0,clusters:student?.counts.clusters??0
       }
     })
     return {block,byLevel,total:sum(byLevel)}
@@ -37,7 +43,9 @@ const columns:{key:keyof Measures;label:string;unit:string}[]=[
   {key:'gea',label:'GEA',unit:'m²'},{key:'gia',label:'GIA',unit:'m²'},
   {key:'nia',label:'NIA',unit:'m²'},{key:'commercial',label:'Commercial',unit:'m²'},
   {key:'communal',label:'Communal',unit:'m²'},{key:'core',label:'Cores',unit:'m²'},
-  {key:'corridor',label:'Corridors',unit:'m²'},{key:'units',label:'Homes',unit:'no.'}
+  {key:'corridor',label:'Corridors',unit:'m²'},{key:'units',label:'Homes',unit:'no.'},
+  {key:'beds',label:'Student beds',unit:'no.'},{key:'studios',label:'Studios',unit:'no.'},
+  {key:'clusterBedrooms',label:'Cluster bedrooms',unit:'no.'},{key:'clusters',label:'Clusters',unit:'no.'}
 ]
 
 function ScheduleTable({label,heading,rows}:{label:string;heading:string;rows:{name:string;measures:Measures}[]}){
@@ -84,6 +92,7 @@ export function SchedulePage({name,project,totals,onBack,onCsv}:{name:string;pro
     <header className="schedule-heading"><p>{name}</p><h1>Development schedule</h1></header>
     <dl className="schedule-metrics">
       <div><dt>Homes</dt><dd>{format(totals.homes)}</dd></div>
+      {totals.studentBeds>0&&<div><dt>Student beds</dt><dd>{format(totals.studentBeds)}</dd></div>}
       <div><dt>Density</dt><dd>{totals.site?format(totals.density):'—'} <small>dph</small></dd></div>
       <div><dt>Gross internal area</dt><dd>{format(totals.gia)} <small>m²</small></dd></div>
       <div><dt>Efficiency (L1+)</dt><dd>{totals.efficiency===null?'—':totals.efficiency.toFixed(1)+'%'}</dd></div>
