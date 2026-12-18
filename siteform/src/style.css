@@ -516,3 +516,7 @@ body:has(.sites-overview) { background: #f6f5f1; }
 .studio-colour { background: #8bc4df; }
 .cluster-colour { background: #bfb3df; }
 .living-colour { background: #ebc589; }
+
+.unit-type-picker { display: flex; gap: 5px; padding: 10px; }
+.unit-type-picker button { flex: 1; min-width: 0; padding: 8px 4px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; }
+.unit-type-picker button.active { background: var(--accent); border-color: var(--accent); color: white; }

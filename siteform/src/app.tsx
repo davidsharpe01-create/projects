@@ -70,6 +70,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const [showInspector,setShowInspector]=useState(false)
   const [propertiesOpen,setPropertiesOpen]=useState(true)
   const [dwellingTypesOpen,setDwellingTypesOpen]=useState(true)
+  const [overviewUnitType,setOverviewUnitType]=useState<'house'|'apartment'|'pbsa'>('apartment')
   const [addingVertex,setAddingVertex]=useState(false)
   const [toolsOpen,setToolsOpen]=useState(false)
   const toolbarRef=useRef<HTMLDivElement>(null)
@@ -203,6 +204,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
   const targetMix=balanceMix(settings.mix)
   const selectedLayout=selected?apartmentLayout(selected,project):undefined
   const selectedPbsa=selected?pbsaLayout(selected):undefined
+  const unitType=selected?.type==='house'||selected?.type==='apartment'||selected?.type==='pbsa'?selected.type:overviewUnitType
   const selectedUnits=selectedLayout?.ok?selectedLayout.floors.flatMap(f=>f.units):[]
   const summary=useMemo(()=>selected?development({...project,blocks:[selected]}):totals,[selected,project,totals])
   const storyCount=Math.max(1,...project.blocks.map(floors))
@@ -980,7 +982,12 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
           </div>
         </Panel>}
         <Panel title="Unit types" icon="settings" open={dwellingTypesOpen} onToggle={()=>setDwellingTypesOpen(open=>!open)}>
-          {selected?.type==='pbsa'?<section className="properties dwelling-settings" aria-labelledby="pbsa-types">
+          {!selected&&<div className="unit-type-picker" role="group" aria-label="Unit type">
+            {(['house','apartment','pbsa'] as const).map(type=><button key={type} type="button"
+              aria-pressed={unitType===type} className={unitType===type?'active':''}
+              onClick={()=>setOverviewUnitType(type)}>{type==='pbsa'?'PBSA':type==='house'?'Houses':'Apartments'}</button>)}
+          </div>}
+          {unitType==='pbsa'?<section className="properties dwelling-settings" aria-labelledby="pbsa-types">
             <h3 id="pbsa-types">PBSA types</h3>
             <table className="mix-table"><thead><tr><th>Type</th><th>Default area</th><th>In block</th></tr></thead>
               <tbody>
@@ -990,8 +997,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
               </tbody>
             </table>
             <p className="summary-note">Six bedrooms per cluster. Rooms line both sides of the corridor.</p>
-          </section>:<>
-          <section className="properties dwelling-settings" aria-labelledby="apartment-types">
+          </section>:unitType==='apartment'?<section className="properties dwelling-settings" aria-labelledby="apartment-types">
             <div className="mix-heading"><h3 id="apartment-types">Apartment types</h3><span aria-live="polite">Target mix total <strong>{format(dwellingTypes.reduce((sum,type)=>sum+targetMix[type],0))}%</strong></span></div>
             <div className="property-grid">
               <NumberField label="Clear corridor width" value={settings.corridor} min={1} step={.1} update={corridor=>commit({...project,apartmentSettings:{...settings,corridor}})}/>
@@ -1019,8 +1025,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
             <p className="summary-note">Changing a target share redistributes the other shares to total 100%. Apply the target mix to update existing subdivisions.</p>
             <button type="button" className="secondary" disabled={!totals.generatedApartments} onClick={()=>commit({...project,blocks:project.blocks.map(b=>b.apartmentLayout?{...b,apartmentLayout:{...b.apartmentLayout,mix:{...targetMix}}}:b)})}>Apply target mix to all subdivisions</button>
             <p className="summary-note">{ndssVersion}. Area and route checks are indicative. Room dimensions and storage are pending.</p>
-          </section>
-          <section className="properties dwelling-settings" aria-labelledby="house-types">
+          </section>:<section className="properties dwelling-settings" aria-labelledby="house-types">
             <h3 id="house-types">House types</h3>
             <div className="property-grid">
               <NumberField label="Ground floor height" value={houseHeights.ground} min={minimumDwellingStoreyHeight} max={12} step={.1} update={ground=>commit({...project,houseHeights:{...houseHeights,ground}})}/>
@@ -1037,8 +1042,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
                 }}/></td><td>{totals.houseMix[type]}</td></tr>)}</tbody>
             </table>
             <p className="summary-note">Three-storey area targets are shared with apartments. Two-storey terraces use their own NDSS area minimums.</p>
-          </section>
-          </>}
+          </section>}
         </Panel>
         </div>
         <button type="button" className="inspector-toggle" aria-expanded={showInspector} aria-controls="inspector-details"
