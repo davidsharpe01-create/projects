@@ -311,6 +311,18 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
     setEditFloor(level=>toHouse?0:Math.min(level,floors(next)-1))
     setFloor(level=>Math.min(level,floors(next)-1))
   }
+  function applyPbsaSubdivision(block:Block){
+    const next={...block,pbsaSubdivision:true}
+    const pbsaSettings=project.pbsaSettings??{...studentSettings,commercial:50,communal:50}
+    const layout=pbsaLayout(next,{pbsaSettings})
+    if(!layout?.ok){
+      if(layout)setNotice(layout.reason)
+      return
+    }
+    if(!block.pbsaSubdivision&&!commit({...project,pbsaSettings,blocks:project.blocks.map(b=>b.id===block.id?next:b)}))return
+    if(!plan)setRevealedBlock(block.id)
+    setNotice(block.name+' · '+format(layout.counts.studios)+' studios · '+format(layout.counts.clusterBedrooms)+' cluster bedrooms')
+  }
   function subdivide(block:Block){
     const mode=block.depth<14?'single':'double'
     if(commit({...project,blocks:project.blocks.map(b=>b===block?{...b,apartmentLayout:{...defaultApartmentOptions,mode,mix:{...targetMix}}}:b)})){
@@ -895,7 +907,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
 
           </div>
           <div className="summary-grid" aria-live="polite">
-            {selected?.type==='pbsa'?<div><span>Student beds</span><strong>{selectedPbsa?.ok?format(summary.studentBeds):'—'}</strong></div>:<div><span>Homes</span><strong>{summary.homes===null?'—':format(summary.homes)}</strong></div>}
+            <div><span>Units</span><strong>{summary.units===null?'—':format(summary.units)}</strong></div>
             <div><span title="Dwellings per hectare">Density</span><strong>{summary.site&&summary.density!==null?format(summary.density,1):'—'} <small>dph</small></strong></div>
             <div title="Level 1 and above: modelled net area ÷ gross internal area">
               <span>Efficiency (L1+)</span><strong>{summary.efficiency===null?'—':format(summary.efficiency,1)+'%'}</strong><small>NIA / GIA</small>
@@ -962,11 +974,7 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
                   <button type="button" className="secondary" onClick={()=>updateBlock({...selected,pbsaSubdivision:undefined})}>Remove subdivision</button>
                 </div>
                 {selectedPbsa?.ok&&<p className="summary-note">{format(selectedPbsa.counts.studios)} studios · {format(selectedPbsa.counts.clusterBedrooms)} cluster bedrooms in {format(selectedPbsa.counts.clusters)} clusters</p>}
-              </>:<button type="button" className="primary" onClick={()=>{
-                const next=project.pbsaSettings??{...studentSettings,commercial:50,communal:50}
-                if(commit({...project,pbsaSettings:next,blocks:project.blocks.map(block=>block.id===selected.id?{...block,pbsaSubdivision:true}:block)})&&!plan)
-                  setRevealedBlock(selected.id)
-              }}>Subdivide PBSA</button>}
+              </>:<button type="button" className="primary" onClick={()=>applyPbsaSubdivision(selected)}>Subdivide PBSA</button>}
             </div>}
             {selected.type==='apartment'&&<div className="subdivision">
               {selected.apartmentLayout?<>
@@ -1017,6 +1025,9 @@ function App({site,close,onSaved}:{site:Site;close:()=>void;onSaved:(site:Site)=
                 <tr><th scope="row"><span className="unit-colour living-colour"/>Cluster living / kitchen</th><td>2 bays</td><td>{selectedPbsa?.ok?format(selectedPbsa.counts.clusters):'—'}</td></tr>
               </tbody>
             </table>
+            {selected?.type==='pbsa'&&<button type="button" className="secondary" onClick={()=>applyPbsaSubdivision(selected)}>
+              {selected.pbsaSubdivision?'Recalculate PBSA layout':'Subdivide PBSA'}
+            </button>}
             <p className="summary-note">Six bedrooms per cluster. Rooms line both sides of the corridor.</p>
           </section>:unitType==='apartment'?<section className="properties dwelling-settings" aria-labelledby="apartment-types">
             <div className="mix-heading"><h3 id="apartment-types">Apartment types</h3><span aria-live="polite">Target mix total <strong>{format(dwellingTypes.reduce((sum,type)=>sum+targetMix[type],0))}%</strong></span></div>

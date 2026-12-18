@@ -150,20 +150,24 @@ function solvePbsa(block:Block,settings:PbsaSettings):PbsaResult {
     const clusterSegments:{a:number;b:number;atStart:boolean}[]=[]
     if(firstCluster)clusterSegments.push({a,b:left,atStart:true})
     if(lastCluster)clusterSegments.push({a:right,b,atStart:false})
-    // A long frontage can take paired clusters at an internal break.
-    const available=b-a-centres.length*coreFrontage
-    const targetBedrooms=available*(100-settings.studioShare)/100/
-      (settings.bedroomArea+partition*bedroomDepth)
-    const desiredClusters=Math.min(Math.floor(targetBedrooms/clusterBedroomsPerEnd),Math.floor(available/clusterLength))
-    const internalPairs=Math.min(40,Math.max(0,Math.floor((desiredClusters-clusterSegments.length)/2)))
-    const firstCore=centres[0],lastCore=centres.at(-1)!
-    const internalStart=firstCore+halfCore,internalEnd=lastCore-halfCore
+    // Keep paired clusters between cores, with both kitchens facing the internal break.
+    const studioCapacity=2*(right-left)/studioPitch-centres.length*coreFrontage/studioPitch
+    const studioLossPerPair=4*clusterLength/studioPitch
+    const share=settings.studioShare/100
+    const targetPairs=((1-share)*studioCapacity-share*clusterSegments.length*clusterBedroomsPerEnd)/
+      ((1-share)*studioLossPerPair+share*2*clusterBedroomsPerEnd)
+    let pairsRemaining=Math.max(0,Math.round(targetPairs))
     const pairSpan=2*clusterLength
-    for(let index=0;index<internalPairs;index++){
-      const pairStart=internalStart+(internalEnd-internalStart-pairSpan)*(index+1)/(internalPairs+1)
-      if(pairStart<internalStart||pairStart+pairSpan>internalEnd)break
-      clusterSegments.push({a:pairStart,b:pairStart+clusterLength,atStart:false},
-        {a:pairStart+clusterLength,b:pairStart+pairSpan,atStart:true})
+    for(let index=1;index<centres.length&&pairsRemaining>0;index++){
+      const start=centres[index-1]+halfCore,end=centres[index]-halfCore
+      const count=Math.min(pairsRemaining,Math.floor((end-start+tolerance)/pairSpan))
+      const spacing=(end-start-count*pairSpan)/(count+1)
+      for(let pair=0;pair<count;pair++){
+        const a=start+spacing*(pair+1)+pairSpan*pair
+        clusterSegments.push({a,b:a+clusterLength,atStart:false},
+          {a:a+clusterLength,b:a+pairSpan,atStart:true})
+      }
+      pairsRemaining-=count
     }
     const clusters=clusterSegments.map(segment=>makeCluster(segment.a,segment.b,segment.atStart))
     const cores=centres.map(x=>bay(x-halfCore,x+halfCore,0))

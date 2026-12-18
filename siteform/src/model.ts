@@ -337,7 +337,7 @@ export function development(p:Project) {
   const estimatedApartments=estimatedGia===null?null:Math.floor(estimatedGia/apartmentAreaPerHome)
   const apartments=estimatedApartments===null?null:generatedApartments+estimatedApartments
   const homes=apartments===null?null:totals.houses+apartments
-  return {...totals,giaByUse,apartmentAreaPerHome,estimatedApartments,generatedApartments,apartments,homes,site,mix,apartmentMix,houseMix,targetAchieving,coreArea,corridorArea,
+  return {...totals,giaByUse,apartmentAreaPerHome,estimatedApartments,generatedApartments,apartments,homes,units:homes===null?null:homes+totals.studentBeds,site,mix,apartmentMix,houseMix,targetAchieving,coreArea,corridorArea,
     efficiency:efficiency(upperNia,upperGia),
     density:homes===null?null:site?homes*10000/site:0,coverage:site?totals.footprint/site*100:0}
 }

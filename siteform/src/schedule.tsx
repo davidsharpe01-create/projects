@@ -27,7 +27,7 @@ export function scheduleBlocks(project:Project){
       const plate=layout?.ok?layout.floors[i]:undefined
       const student=studentLayout?.ok?studentLayout.floors[i]:undefined
       return {...measure,
-        units:plate?.units.length??(i===0?stats.houses:0),
+        units:student?.counts.beds??plate?.units.length??(i===0?stats.houses:0),
         commercial:plate?.uses.filter(use=>use.kind==='commercial').reduce((total,use)=>total+area(use.outline),0)??student?.uses.filter(use=>use.kind==='commercial').reduce((total,use)=>total+area(use.outline),0)??0,
         communal:plate?.uses.filter(use=>use.kind==='communal').reduce((total,use)=>total+area(use.outline),0)??student?.uses.filter(use=>use.kind==='communal').reduce((total,use)=>total+area(use.outline),0)??0,
         core:plate?.coreArea??student?.coreArea??0,corridor:plate?.corridorArea??student?.corridorArea??0,
@@ -43,7 +43,7 @@ const columns:{key:keyof Measures;label:string;unit:string}[]=[
   {key:'gea',label:'GEA',unit:'m²'},{key:'gia',label:'GIA',unit:'m²'},
   {key:'nia',label:'NIA',unit:'m²'},{key:'commercial',label:'Commercial',unit:'m²'},
   {key:'communal',label:'Communal',unit:'m²'},{key:'core',label:'Cores',unit:'m²'},
-  {key:'corridor',label:'Corridors',unit:'m²'},{key:'units',label:'Homes',unit:'no.'},
+  {key:'corridor',label:'Corridors',unit:'m²'},{key:'units',label:'Units',unit:'no.'},
   {key:'beds',label:'Student beds',unit:'no.'},{key:'studios',label:'Studios',unit:'no.'},
   {key:'clusterBedrooms',label:'Cluster bedrooms',unit:'no.'},{key:'clusters',label:'Clusters',unit:'no.'}
 ]
@@ -91,7 +91,7 @@ export function SchedulePage({name,project,totals,onBack,onCsv}:{name:string;pro
     </div>
     <header className="schedule-heading"><p>{name}</p><h1>Development schedule</h1></header>
     <dl className="schedule-metrics">
-      <div><dt>Homes</dt><dd>{format(totals.homes)}</dd></div>
+      <div><dt>Units</dt><dd>{format(totals.units)}</dd></div>
       {totals.studentBeds>0&&<div><dt>Student beds</dt><dd>{format(totals.studentBeds)}</dd></div>}
       <div><dt>Density</dt><dd>{totals.site?format(totals.density):'—'} <small>dph</small></dd></div>
       <div><dt>Gross internal area</dt><dd>{format(totals.gia)} <small>m²</small></dd></div>

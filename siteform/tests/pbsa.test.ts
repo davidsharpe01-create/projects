@@ -122,3 +122,22 @@ test('PBSA opens saved projects with incomplete or invalid room settings',()=>{
   assert.ok(recovered?.ok)
   assert.ok(recovered.floors.every(floor=>Number.isFinite(floor.nia)))
 })
+
+test('a lower studio target adds internal cluster pairs without occupying core bays',()=>{
+  const longBlock={...block,line:[[0,0],[130,0]] as Block['line']}
+  const solve=(studioShare:number)=>pbsaLayout(longBlock,{pbsaSettings:{
+    studioArea:17,bedroomArea:13,studioShare,commercial:0,communal:0
+  }})
+  const higher=solve(85),lower=solve(30)
+  assert.ok(higher?.ok&&lower?.ok)
+  assert.ok(lower.counts.clusters>higher.counts.clusters)
+  assert.ok(lower.floors[0].clusters.length>=4)
+  for(const floor of lower.floors)
+    for(const cluster of floor.clusters)
+      for(const room of [...cluster.bedrooms,cluster.kitchen])
+        for(const core of floor.cores)
+          assert.ok(room.outline[1][0]<=core[0][0]+1e-7||room.outline[0][0]>=core[1][0]-1e-7)
+  const totals=development({...project,blocks:[longBlock]})
+  assert.ok(totals.studentBeds>0)
+  assert.equal(totals.units,totals.studentBeds)
+})
